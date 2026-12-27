@@ -4,6 +4,11 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, fields
 
 
+def _paper_defaults():
+    from core.paper import DEFAULT_SIGNS, DEFAULT_WEIGHTS
+    return DEFAULT_WEIGHTS, DEFAULT_SIGNS
+
+
 @dataclass
 class Settings:
     # ---- universe (scanner notebook, section 1) ----
@@ -63,6 +68,22 @@ class Settings:
     activity_vol_oi: float = 1.0
     activity_min_premium: float = 25_000
     activity_top_n: int = 15
+
+    # ---- short-straddle screener (Gallardo Loya paper) ----
+    paper_min_price: float = 5.0
+    paper_min_market_cap: float = 100e6
+    paper_min_days: int = 7             # front expiry 7-45 calendar days after the announcement
+    paper_max_days: int = 45
+    paper_max_spread_pct: float = 15.0  # hide straddles whose bid-ask spread exceeds this % of premium
+    paper_top: str = "Q1"               # "Q1" or "Q1+Q2"
+    paper_weights: dict = field(default_factory=lambda: dict(_paper_defaults()[0]))
+    paper_signs: dict = field(default_factory=lambda: dict(_paper_defaults()[1]))
+    portfolio_size: float = 0.0         # for the sizing calculator; 0 = not set
+    risk_pct: float = 1.0               # max loss per trade as % of portfolio, for the sizing calculator
+    iv_watch_days: int = 7              # trading days ahead whose 30d ATM IV is logged (feeds the 5-session IV change)
+
+    # ---- direction model ----
+    ml_directional: bool = False        # let the direction model add debit spreads, only if it beat the baseline
 
     def to_dict(self) -> dict:
         return asdict(self)

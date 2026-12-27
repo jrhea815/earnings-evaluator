@@ -16,9 +16,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from core import scorecard, snapshot
+from core import direction, logs, paper, scorecard, snapshot
 from core import trading_calendar as tc
 from core.analyze import analyze_ticker, runup
+from core.event_vol import atm_snapshot
 from core.ranking import MODES, rank
 from core.settings import Settings
 from providers import DataError, get_provider
@@ -73,6 +74,88 @@ def tickers_calendar(tickers: list[str], provider, log) -> tuple[list[dict], lis
     return rows, problems
 
 
+def scan_context(provider, as_of, data_dir: Path, problems: list, log) -> dict:
+    """Scan-wide inputs: VIX, SPY and VIX closes, the cached direction model and the paper logs."""
+    ctx = {"vix": float("nan"), "spy_close": None, "vix_close": None}
+    try:
+        vh = provider.history("^VIX", as_of - pd.Timedelta(days=400), as_of + pd.Timedelta(days=1))
+        ctx["vix_close"] = vh["Close"]
+        ctx["vix"] = float(vh["Close"].iloc[-1])
+    except DataError as e:
+        problems.append(f"VIX unavailable: {e}")
+    try:
+        ctx["spy_close"] = provider.history("SPY", as_of - pd.Timedelta(days=400), as_of + pd.Timedelta(days=1))["Close"]
+    except DataError as e:
+        problems.append(f"SPY history unavailable: {e}")
+    ctx["direction_model"] = direction.load(data_dir / "models")
+    if ctx["direction_model"] is None:
+        log("  direction model: none saved yet (run python -m scanner.train_direction)")
+    ctx["iv_history"] = logs.load_iv(data_dir / "iv_history.csv")
+    ctx["straddle_log"] = logs.load_straddles(data_dir / "straddle_log.csv")
+    return ctx
+
+
+def score_paper(results: dict, straddle_log: pd.DataFrame, s: Settings) -> dict:
+    """Heuristic score and quintile for every paper-eligible name, against current names plus logged history."""
+    rows = [{"ticker": t, **r["paper"]["features"]} for t, r in results.items()
+            if (r.get("paper") or {}).get("eligible")]
+    if not rows:
+        return {"n_eligible": 0, "pool": 0, "reliable": False}
+    cur = pd.DataFrame(rows)
+    hist = straddle_log.rename(columns={f"f_{k}": k for k in paper.FEATURES})
+    hist = hist[list(paper.FEATURES)] if len(hist) else None
+    scored = paper.heuristic_scores(cur, s.paper_weights, s.paper_signs, pool=hist)
+    pool_scores = (paper.heuristic_scores(hist, s.paper_weights, s.paper_signs, pool=cur)["score"]
+                   if hist is not None and len(hist) else None)
+    q, n, reliable = paper.quintiles(scored["score"], pool_scores)
+    for (_, r), quint in zip(scored.iterrows(), q):
+        p = results[r["ticker"]]["paper"]
+        p.update(score=float(r["score"]), n_features=int(r["n_features"]), quintile=quint)
+    return {"n_eligible": len(rows), "pool": n, "reliable": reliable}
+
+
+def iv30_for(provider, ticker: str, as_of, r: float) -> dict | None:
+    """30-day ATM IV for an IV-watch name (two expiries around 30 days)."""
+    exps = provider.expirations(ticker)
+    spot = float(provider.spot(ticker))
+    dated = [(e, tc.year_fraction(as_of, e)) for e in exps if tc.year_fraction(as_of, e) > 0]
+    below = [x for x in dated if x[1] <= 30 / 365][-1:]
+    above = [x for x in dated if x[1] > 30 / 365][:1]
+    pts = []
+    for e, T in below + above:
+        c, p = provider.chain(ticker, e)
+        snap = atm_snapshot(c, p, spot, T, r)
+        if snap and snap["iv_source"] == "two-sided quotes":
+            pts.append((T, snap["iv"]))
+    iv = paper.iv30(pts)
+    return {"ticker": ticker, "iv30": iv, "spot": spot} if iv == iv else None
+
+
+def log_paper(results, watch, provider, context, now, data_dir: Path, as_of, s, log) -> None:
+    """Live, late-session scans only: IV history, straddle entries (t-1) and exits (t+1)."""
+    if not logs.late_session(now):
+        log("  paper logs: only live scans at or after 2:30 PM ET record IV and straddle quotes")
+        return
+    iv_rows = [{"ticker": t, "iv30": r["paper"]["iv30"], "spot": r["spot"]} for t, r in results.items()
+               if (r.get("paper") or {}).get("iv30") == (r.get("paper") or {}).get("iv30")
+               and (r.get("paper") or {}).get("iv30") is not None]
+    for w in watch:
+        try:
+            got = iv30_for(provider, w["ticker"], as_of, s.risk_free)
+            if got:
+                iv_rows.append(got)
+        except DataError:
+            continue
+    ivh = logs.upsert_iv(context["iv_history"], iv_rows, now)
+    logs.save(ivh, data_dir / "iv_history.csv")
+    sl, n_in = logs.log_entries(context["straddle_log"], results, now)
+    sl, notes = logs.log_exits(sl, provider, now)
+    logs.save(sl, data_dir / "straddle_log.csv")
+    log(f"  paper logs: {len(iv_rows)} IV readings, {n_in} straddle entries, {len(notes)} exit notes")
+    for n in notes:
+        log(f"    {n}")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Earnings Evaluator scan")
     ap.add_argument("--start", help="first calendar day (YYYY-MM-DD); default today")
@@ -105,11 +188,18 @@ def main(argv=None) -> int:
         cal, problems = tickers_calendar([t.strip().upper() for t in a.tickers.split(",") if t.strip()], provider, log)
         sources = {"tickers": "Yahoo (ticker)"}
         days = []
+        watch = []
     else:
         start = pd.Timestamp(a.start) if a.start else as_of
         days = tc.trading_days(start, s.days_ahead)
         log(f"Calendar for {len(days)} trading days:")
         cal, sources, problems = build_calendar(days, s, log)
+        watch = []
+        if is_open and not a.start and s.iv_watch_days > s.days_ahead:
+            extra = tc.trading_days(start, s.iv_watch_days)[s.days_ahead:]
+            log(f"IV watch list for {len(extra)} more trading days:")
+            watch, _, wprobs = build_calendar(extra, s, log)
+            problems += wprobs
     log(f"{len(cal)} tickers to analyze")
 
     try:
@@ -119,9 +209,10 @@ def main(argv=None) -> int:
         spy_run = {}
         problems.append(f"SPY run-up unavailable: {e}")
 
+    context = scan_context(provider, as_of, data_dir, problems, log)
     results = {}
     for i, row in enumerate(cal, 1):
-        res = analyze_ticker(row, provider, s, as_of=as_of, now=now)
+        res = analyze_ticker(row, provider, s, as_of=as_of, now=now, context=context)
         if spy_run and res.get("runup"):
             res["runup"].update({f"vs_spy{n}": res["runup"][f"chg{n}"] - spy_run.get(f"chg{n}", float("nan"))
                                  for n in (5, 10, 20)})
@@ -131,10 +222,14 @@ def main(argv=None) -> int:
         log(f"  [{i}/{len(cal)}] {row['ticker']:<6} {tag}")
 
     ranking = rank(list(results.values()), s, now=now)
+    paper_meta = score_paper(results, context["straddle_log"], s)
     meta = {"created": now.isoformat(), "as_of": str(as_of.date()), "market_open": is_open, "indicative": indicative,
             "provider": provider.name, "calendar_sources": sources, "days": [str(d.date()) for d in days],
             "problems": problems + getattr(provider, "problems", []), "n_tickers": len(cal),
-            "duration_s": round(time.time() - t0, 1), "settings": s.to_dict(), "spy_runup": spy_run}
+            "duration_s": round(time.time() - t0, 1), "settings": s.to_dict(), "spy_runup": spy_run,
+            "vix": context.get("vix"), "paper": paper_meta,
+            "direction_model": (context["direction_model"] or {}).get("meta") if context.get("direction_model") else None,
+            "direction_report": (context["direction_model"] or {}).get("report") if context.get("direction_model") else None}
     snap = {"meta": meta, "calendar": cal, "tickers": results, "ranking": ranking}
     path = snapshot.write(snap, now, data_dir)
     log(f"\nSnapshot written: {path.relative_to(data_dir.parent)}  ({path.stat().st_size / 1024:,.0f} KB)")
@@ -155,6 +250,7 @@ def main(argv=None) -> int:
                                          str(path.relative_to(data_dir)), now, s)
             log(f"  scorecard: {len(sc) - before} new setups logged")
         scorecard.save(sc, sc_path)
+        log_paper(results, watch, provider, context, now, data_dir, as_of, s, log)
 
     # ---- summary
     for mode in MODES:

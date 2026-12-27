@@ -21,6 +21,21 @@ Personal research tool. It never places orders. "No good setups today" is a corr
 - Defined risk only: never a naked short option.
 - Gates, not a composite score. Show how many names each gate removed.
 
+## Short-straddle screener (Gallardo Loya, SSRN 6522038)
+- Scored as in the paper (eight t-1 features, quintiles), but the suggested trade is always the defined-risk iron
+  butterfly. Never a naked short straddle (user decision, Dec 2026).
+- No historical option prices exist here, so the ranking is a transparent heuristic labeled "paper heuristic, not
+  fitted", weights and directions editable in Settings. It lives in its own tab and never changes the main ranking.
+- Live late-session scans log the features and real straddle quotes at t-1 and t+1 for every eligible name
+  (`data/straddle_log.csv`, `data/iv_history.csv`). A fitted model may replace the heuristic only once that log is
+  large enough and passes a walk-forward test.
+
+## Direction model
+- UP / DOWN / FLAT (inside +/-0.5x the stock's own average past move), gradient-boosted trees on historical stock
+  reactions, walk-forward tested against class frequencies (`python -m scanner.train_direction`).
+- Display-only unless the walk-forward test beats the baseline; even then it adds debit spreads only when the user
+  turns `ml_directional` on. Features use only data available before each report.
+
 ## Hosting rules
 - The scan (`python -m scanner.run`) runs on the user's PC and writes `data/`. The web app only reads snapshots; it never scans on page load.
 - The scorecard log lives in committed `data/` and is written by the scanner only. Scans outside market hours are "indicative" and not logged.

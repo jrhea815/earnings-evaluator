@@ -16,3 +16,7 @@ __pycache__/
 
 # scan output log
 scan.log
+
+# local data cache for model training (not committed)
+data/cache/
+data/models/*.joblib

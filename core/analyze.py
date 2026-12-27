@@ -39,24 +39,39 @@ def sim_histogram(sims: np.ndarray, bins: int = 40) -> dict:
     return {"density": counts.tolist(), "edges": edges.tolist()}
 
 
-def analyze_ticker(row: dict, provider, s, as_of: pd.Timestamp | None = None, now: pd.Timestamp | None = None) -> dict:
+def analyze_ticker(row: dict, provider, s, as_of: pd.Timestamp | None = None, now: pd.Timestamp | None = None,
+                   context: dict | None = None) -> dict:
     """row: one calendar row (ticker, company, report_date, when, market_cap, ...).
+    context: scan-wide inputs (vix, iv_history, straddle_log, direction model), all optional.
 
     Never raises for data problems: they land in result["error"] / result["problems"].
     """
+    context = context or {}
     as_of = pd.Timestamp(as_of).normalize() if as_of is not None else tc.today_et()
     now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz=tc.ET)
     tkr = row["ticker"]
     res = {"ticker": tkr, "company": row.get("company", ""), "market_cap": row.get("market_cap"),
            "calendar_source": row.get("source", ""), "error": None, "problems": [], "trades": []}
+    work: dict = {}
     try:
-        _analyze(row, provider, s, as_of, now, res)
+        _analyze(row, provider, s, as_of, now, res, work)
     except Exception as exc:          # one bad ticker never stops a scan
         res["error"] = res["error"] or f"{type(exc).__name__}: {str(exc)[:160]}"
+    if "prices" in work and "rep" in work:
+        try:
+            from core.direction import predict_for_ticker
+            res["direction"] = predict_for_ticker(context.get("direction_model"), work, context, as_of)
+        except Exception as exc:
+            res["problems"].append(f"direction model: {type(exc).__name__}: {str(exc)[:100]}")
+    if "exps" in work and res.get("spot"):
+        try:
+            res["paper"] = paper_block(row, provider, s, as_of, res, work, context)
+        except Exception as exc:
+            res["paper"] = {"eligible": False, "reason": f"{type(exc).__name__}: {str(exc)[:120]}"}
     return res
 
 
-def _analyze(row, provider, s, as_of, now, res):
+def _analyze(row, provider, s, as_of, now, res, work):
     from providers.base import DataError
     tkr = row["ticker"]
     report_day = pd.Timestamp(row["report_date"]).normalize()
@@ -85,6 +100,7 @@ def _analyze(row, provider, s, as_of, now, res):
     res.update(price_close=price, summary=summ, n_moves=summ["n_moves"],
                history=hist.assign(date=hist["date"].astype(str), base_date=hist["base_date"].astype(str),
                                    reaction_date=hist["reaction_date"].astype(str)).to_dict("records"))
+    work.update(prices=prices, hist=hist, eps=eps_hist)
     res["eps_history"] = _eps_rows(eps_hist, report_day)
     res["runup"] = runup(prices, as_of)
 
@@ -100,6 +116,7 @@ def _analyze(row, provider, s, as_of, now, res):
     res["report"] = {**rep, "report_date": str(rep["report_date"].date()), "reaction_date": str(rep["reaction_date"].date()),
                      "enter_by": rep["enter_by"].isoformat(), "usual_session": usual}
     res["enter_by"] = rep["enter_by"].isoformat()
+    work["rep"] = rep
 
     # ---------------- spot and options
     try:
@@ -116,6 +133,7 @@ def _analyze(row, provider, s, as_of, now, res):
     except DataError as e:
         res["error"] = str(e)
         return
+    work["exps"] = exps
     covering = expiries_covering(exps, rep["reaction_date"])
     if not covering:
         res["error"] = "no expiry covers the reaction session"
@@ -170,6 +188,7 @@ def _analyze(row, provider, s, as_of, now, res):
     moves = hist["move"].to_numpy(float) if len(hist) else np.array([])
     sq_mask = hist["same_quarter"].to_numpy(bool) if len(hist) else np.array([], bool)
     m = expected_move(moves, sq_mask, implied_pct, s.criterion, s.n_sims, s.seed, s.min_moves)
+    work["model"] = m
     res["model_ok"] = m["status"] == "ok"
     res["model"] = {k: v for k, v in m.items() if k not in ("fits", "sims")}
     res["model"]["histogram"] = sim_histogram(m["sims"])
@@ -202,6 +221,68 @@ def _analyze(row, provider, s, as_of, now, res):
         if out:
             out["legs_detail"] = [_leg_dict(l) for l in st.legs]
             res["trades"].append(out)
+
+
+def paper_block(row, provider, s, as_of, res, work, context) -> dict:
+    """The paper's eight features, its universe filter, straddle quotes and the defined-risk iron butterfly."""
+    from core import paper
+    from core.event_vol import isolate_event as _iso
+    rep, exps, spot = work["rep"], work["exps"], res["spot"]
+    r, q = s.risk_free, res.get("dividend_yield", 0.0) or 0.0
+    front, nxt = paper.paper_expiries(exps, rep["report_date"], s.paper_min_days, s.paper_max_days)
+    out = {"front": front, "next": nxt}
+    if front is None:
+        out.update(eligible=False, reason="no expiry 7-45 days after the report")
+        return out
+    Tf = tc.year_fraction(as_of, front)
+    cf, pf = provider.chain(res["ticker"], front)
+    snap_f = atm_snapshot(cf, pf, spot, Tf, r, q)
+    chains, snap_n, Tn = [(cf, pf)], None, None
+    if nxt:
+        try:
+            cn, pn = provider.chain(res["ticker"], nxt)
+            Tn = tc.year_fraction(as_of, nxt)
+            snap_n = atm_snapshot(cn, pn, spot, Tn, r, q)
+            chains.append((cn, pn))
+        except Exception as exc:
+            res["problems"].append(f"paper next expiry: {exc}")
+    strad = paper.straddle_quote(cf, pf, snap_f["strike"]) if snap_f else {"stale": True, "mid": float("nan"),
+                                                                           "bid": float("nan"), "ask": float("nan"),
+                                                                           "spread_pct": float("nan")}
+    rv20 = paper.realized_vol_20(work["prices"], as_of)
+    iv_now = paper.iv30([(Tf, snap_f["iv"] if snap_f else float("nan")),
+                         (Tn or 0, snap_n["iv"] if snap_n else float("nan"))])
+    feats = paper.features(snap_f, snap_n, strad, spot, rv20, context.get("vix", float("nan")), chains,
+                           paper.iv_change_5(context.get("iv_history"), res["ticker"], as_of, iv_now),
+                           paper.ivrv_gap(context.get("straddle_log"), res["ticker"], rep["report_date"]))
+    ok, why = paper.paper_eligible(spot, row.get("market_cap"), strad, front, s)
+    out.update(eligible=ok, reason=why, features=feats, iv30=iv_now, straddle=strad, strike=snap_f["strike"] if snap_f else None,
+               atm_front=snap_f, atm_next=snap_n, costs=paper.cost_impact(strad), T_front=Tf)
+    # defined-risk version of the trade: iron butterfly on the paper's front expiry
+    m = work.get("model")
+    if snap_f and m and m.get("status") == "ok":
+        ev = _iso(snap_f["iv"], Tf, snap_n["iv"] if snap_n else None, Tn, rv=res.get("rv"),
+                  straddle=snap_f["straddle"], spot=spot)
+        if ev["method"]:
+            flies = [st for st in build_structures(cf, pf, spot, ev["implied_abs_move"], Tf, r, s, q=q)
+                     if st.name == "Iron butterfly"]
+            if flies:
+                react = rep["reaction_date"]
+                exit_day = tc.next_session(rep["report_date"])            # the paper closes at t+1
+                out["exit_date"] = str(exit_day.date())
+                tl = tc.year_fraction(max(react, exit_day), front)
+                pre = res.get("pre_event", {}).get("sd", 0.0)
+                hist = work["hist"]
+                moves = hist["move"].to_numpy(float) if len(hist) else np.array([])
+                sq = hist.loc[hist["same_quarter"], "move"].to_numpy(float) if len(hist) else np.array([])
+                t = evaluate(flies[0], spot, m["sims"], Tf, tl, ev["event_var"], r, s, past_moves_pct=moves,
+                             sameq_moves_pct=sq, q=q, pre_sd=pre)
+                if t:
+                    t["legs_detail"] = [_leg_dict(l) for l in flies[0].legs]
+                    out["trade"] = t
+                    out["event"] = ev
+                    out["max_contracts"] = paper.max_contracts(t["max_loss"], s.portfolio_size, s.risk_pct)
+    return out
 
 
 def runup(prices: pd.DataFrame, as_of, spy: pd.DataFrame | None = None) -> dict:

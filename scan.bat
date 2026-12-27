@@ -11,6 +11,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
+rem retrain the direction model once a week (skips quickly when the saved model is newer)
+".venv\Scripts\python.exe" -W ignore -m scanner.train_direction --if-older-than 7 >> scan.log 2>&1
+
 git add data
 git diff --cached --quiet -- data && (
   echo No data changes to commit. >> scan.log

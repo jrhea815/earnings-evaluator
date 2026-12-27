@@ -47,17 +47,28 @@ def pnl_next_close(st: Structure, S, T1, time_left, event_var, r, q=0.0, basis="
     return v - st.net(basis, fill_share) - commissions(st, commission)
 
 
+def pre_event_factors(n: int, pre_sd: float, seed: int) -> np.ndarray:
+    """Lognormal price factors for the ordinary drift between today and the last close before the report."""
+    if not pre_sd or pre_sd <= 0:
+        return np.ones(n)
+    rng = np.random.default_rng(seed + 1)
+    return np.exp(rng.normal(-pre_sd ** 2 / 2, pre_sd, n))
+
+
 def evaluate(st: Structure, spot: float, sims_pct, T1: float, time_left: float, event_var: float, r: float,
-             settings, past_moves_pct=(), sameq_moves_pct=(), q: float = 0.0) -> dict | None:
+             settings, past_moves_pct=(), sameq_moves_pct=(), q: float = 0.0, pre_sd: float = 0.0) -> dict | None:
     """Every number a card or the deep dive shows for one structure. Dollar figures are per contract.
 
     Ranking uses the assumed fill (mid worsened by fill_share of the half-spread), never the mid.
+    pre_sd: sd of the ordinary log move between today and the report (base vol x sqrt(time)); entered today, the
+    position carries that risk too. 0 when the scan runs at the enter-by close.
     """
     fs, comm = settings.fill_share, settings.commission
     sims = np.asarray(sims_pct, dtype=float)
     if not len(sims):
         return None
-    S = prices_from_moves(spot, sims)
+    pre = pre_event_factors(len(sims), pre_sd, settings.seed)
+    S = prices_from_moves(spot, sims) * pre
     value = value_after_crush(st, S, T1, time_left, event_var, r, q)
     if value is None:
         return None
@@ -78,7 +89,7 @@ def evaluate(st: Structure, spot: float, sims_pct, T1: float, time_left: float, 
         "max_loss_mid": max_loss_mid, "max_profit_mid": max_profit_mid,
         "breakevens": st.breakevens("fill", fs),
         "breakevens_pct": [(b / spot - 1) * 100 for b in st.breakevens("fill", fs)],
-        "commissions": c, "stale": st.stale,
+        "commissions": c, "stale": st.stale, "pre_sd": pre_sd,
     }
     out["ev_per_risk"] = out["ev_fill"] / out["max_loss"] if out["max_loss"] > 0 else float("nan")
 
@@ -86,7 +97,10 @@ def evaluate(st: Structure, spot: float, sims_pct, T1: float, time_left: float, 
     past = np.asarray(past_moves_pct, dtype=float)
     if len(past) >= 2:
         rng = np.random.default_rng(settings.seed)
-        past_pnl = pnl_next_close(st, prices_from_moves(spot, past), T1, time_left, event_var, r, q, "fill", fs, comm)
+        k = 64 if pre_sd > 0 else 1                       # pre-report drift draws per past move
+        grid = prices_from_moves(spot, past)[:, None] * pre_event_factors(k, pre_sd, settings.seed)[None, :]
+        past_pnl = pnl_next_close(st, grid.ravel(), T1, time_left, event_var, r, q, "fill", fs, comm)
+        past_pnl = past_pnl.reshape(len(past), k).mean(axis=1)
         evs = np.array([past_pnl[rng.integers(0, len(past), len(past))].mean() for _ in range(settings.n_boot)])
         lo, hi = np.percentile(evs, [5, 95])
         out.update(ev_lo=float(lo), ev_hi=float(hi), edge_uncertain=bool(lo <= 0 <= hi))

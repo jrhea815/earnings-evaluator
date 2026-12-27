@@ -102,7 +102,7 @@ def test_gates_and_funnel(chain):
     assert [c["ticker"] for c in out["cards"][IV_CRUSH]] == ["RICH"]
     assert [c["ticker"] for c in out["cards"][BIG_MOVE]] == ["CHEAP"]
     f = dict(out["funnel"][IV_CRUSH])
-    assert f["scanned"] == 5 and f["8+ past moves"] == 4 and f["liquidity"] == 3
+    assert f["scanned"] == 5 and f["data available"] == 5 and f["8+ past moves"] == 4 and f["liquidity"] == 3
     assert out["status"]["FAIR"][IV_CRUSH].startswith("failed: rich")
     for c in out["cards"][IV_CRUSH] + out["cards"][BIG_MOVE]:
         assert c["trade"]["ev_fill"] > 0 and not c["trade"]["stale"]
@@ -137,3 +137,12 @@ def test_chain_tools():
     u = unusual(flow, min_volume=100, vol_oi=1.0, min_premium=1_000)
     assert set(zip(u["type"], u["strike"])) == {("call", 100), ("call", 110)}
     assert flow_lean(flow)["lean"] in ("BULLISH", "BEARISH", "MIXED")
+
+
+def test_pre_report_drift_hurts_short_premium(chain):
+    calls, puts = chain
+    st = [x for x in build_structures(calls, puts, SPOT, 0.116, T1, R, S) if x.name == "Iron butterfly"][0]
+    sims = np.random.default_rng(1).laplace(0, 4.0, 5000)
+    now = evaluate(st, SPOT, sims, T1, T1 - 1 / 365, 0.0218, R, S, pre_sd=0.0)
+    early = evaluate(st, SPOT, sims, T1, T1 - 1 / 365, 0.0218, R, S, pre_sd=0.08)
+    assert early["ev_fill"] < now["ev_fill"] and early["p_profit"] < now["p_profit"]

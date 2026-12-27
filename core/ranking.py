@@ -9,6 +9,9 @@ from core.structures import BIG_MOVE, DIRECTIONAL, IV_CRUSH
 
 GOOD, THIN, UNTRADEABLE = "Good", "Thin", "Untradeable"
 MODES = (IV_CRUSH, BIG_MOVE)
+CARD_KEYS = ("ticker", "company", "tier", "ratio", "ratio_label", "ratio_sameq", "ratio_sameq_label", "ratios_disagree",
+             "implied_abs_pct", "expected_abs_pct", "straddle_pct", "p_exceed", "p_up", "n_moves", "enter_by",
+             "report", "spot", "expiry1")
 
 
 def _bad(x) -> bool:
@@ -45,7 +48,7 @@ def ratios(implied_abs_pct, model_abs_pct, sameq_avg_abs_pct, s) -> dict:
 def _gates(mode: str, s, now) -> list[tuple[str, object]]:
     """(gate name, test(candidate) -> bool) in the order they are applied."""
     g = [
-        ("options data", lambda c: not c.get("error")),
+        ("data available", lambda c: not c.get("error")),
         (f"{s.min_moves}+ past moves", lambda c: (c.get("n_moves") or 0) >= s.min_moves and c.get("model_ok", False)),
         ("entry window open", lambda c: now is None or c.get("enter_by") is None or pd.Timestamp(c["enter_by"]) > now),
         ("liquidity", lambda c: s.show_untradeable or c.get("tier") != UNTRADEABLE),
@@ -99,7 +102,7 @@ def rank(candidates: list[dict], s, now=None) -> dict:
         for c in alive:
             best = max(_eligible(c, mode), key=lambda t: t["ev_per_risk"])
             result["status"][c["ticker"]][mode] = "passed" + (" (thin liquidity)" if c.get("tier") == THIN else "")
-            cards.append({**{k: v for k, v in c.items() if k != "trades"}, "trade": best, "mode": mode,
+            cards.append({**{k: c.get(k) for k in CARD_KEYS}, "trade": best, "mode": mode,
                           "reason": card_reason(c, best, mode)})
         cards.sort(key=lambda x: x["trade"]["ev_per_risk"], reverse=True)
         result["funnel"][mode] = funnel

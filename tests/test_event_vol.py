@@ -58,3 +58,24 @@ def test_atm_snapshot_iv_from_mid(chain):
 
 def test_expiries_covering():
     assert expiries_covering(["2026-01-16", "2026-01-09", "2026-01-23"], "2026-01-10") == ["2026-01-16", "2026-01-23"]
+
+
+def test_straddle_not_inflated_by_far_strike():
+    # nearest common strike is 30 with the stock at 34.69 (DRUG, Dec 2026): the straddle must come from the ATM IV
+    from conftest import synthetic_chain
+    calls, puts = synthetic_chain(spot=34.69, T=19 / 365, vol=0.95, strikes=[25.0, 30.0, 40.0])
+    snap = atm_snapshot(calls, puts, 34.69, 19 / 365, 0.04)
+    assert snap["strike"] == 30.0 and snap["strike_gap_pct"] > 5
+    assert snap["straddle_at_strike"] / 34.69 > 0.17          # inflated by ~4.69 of intrinsic value
+    raw_atm = float(bs_price(34.69, 34.69, 19 / 365, 0.04, 0.95, "C") + bs_price(34.69, 34.69, 19 / 365, 0.04, 0.95, "P"))
+    assert snap["straddle"] == pytest.approx(raw_atm, rel=0.05)
+
+
+def test_stale_leg_iv_not_averaged_in():
+    # IBN, Dec 2026: put had no bid/ask and an old $11 last trade -> 337% IV. Only the fresh call counts.
+    import pandas as pd
+    calls = pd.DataFrame({"strike": [37.0], "bid": [0.75], "ask": [0.90], "lastPrice": [0.72], "volume": [10], "openInterest": [100]})
+    puts = pd.DataFrame({"strike": [37.0], "bid": [0.0], "ask": [0.0], "lastPrice": [11.0], "volume": [0], "openInterest": [70]})
+    snap = atm_snapshot(calls, puts, 37.1, 19 / 365, 0.04)
+    assert snap["iv"] == pytest.approx(snap["call_iv"]) and snap["iv"] < 0.4
+    assert snap["iv_source"] == "two-sided quotes" and snap["stale"] is True

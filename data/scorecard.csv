@@ -1,0 +1,1 @@
+logged_at,scan_file,mode,ticker,report_date,session,reaction_date,expiry,structure,legs,spot_entry,net_entry,max_loss,ev_fill,ev_lo,ev_hi,p_profit,ratio,price_bucket,tier,implied_abs_pct,expected_abs_pct,T1,time_left,event_var,risk_free,dividend_yield,status,exit_quotes_at,exit_value_quotes,spot_exit_quotes,actual_move_pct,result,result_method,settled_at

@@ -13,3 +13,6 @@ reference/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# scan output log
+scan.log

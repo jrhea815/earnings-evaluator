@@ -6,10 +6,11 @@ import math
 import numpy as np
 import pandas as pd
 
-from core.pricing import implied_vol, quote
+from core.pricing import bs_price, implied_vol, quote
 
 SQRT_2_OVER_PI = math.sqrt(2 / math.pi)
 M_TERM, M_RV, M_STRADDLE = "term structure", "realized vol", "straddle / price"
+MAX_STRIKE_GAP_PCT = 5.0   # nearest strike further than this from the stock gets flagged
 
 
 def expiries_covering(expiries, reaction_date) -> list[str]:
@@ -33,12 +34,21 @@ def atm_snapshot(calls: pd.DataFrame, puts: pd.DataFrame, spot: float, T: float,
     cq, pq = quote(c.get("bid"), c.get("ask"), c.get("lastPrice")), quote(p.get("bid"), p.get("ask"), p.get("lastPrice"))
     c_iv = implied_vol(cq["mid"], spot, k, T, r, "C", q)
     p_iv = implied_vol(pq["mid"], spot, k, T, r, "P", q)
-    ivs = [v for v in (c_iv, p_iv) if not math.isnan(v)]
+    # IV only from legs with a two-sided quote; a stale last trade (IBN put, Dec 2026: 337%) is never averaged in.
+    fresh = [v for v, qt in ((c_iv, cq), (p_iv, pq)) if not qt["stale"] and not math.isnan(v)]
+    any_iv = [v for v in (c_iv, p_iv) if not math.isnan(v)]
+    ivs, iv_source = (fresh, "two-sided quotes") if fresh else (any_iv, "stale last trades")
     spreads = [s for s in (cq["spread_pct"], pq["spread_pct"]) if not math.isnan(s)]
     oi = sum(int(np.nan_to_num(float(x.get("openInterest") or 0))) for x in (c, p))
+    iv = float(np.mean(ivs)) if ivs else float("nan")
+    # Straddle priced at the stock price from the ATM IV. Equal to call + put mid when the strike sits at the
+    # money, and not inflated by intrinsic value when the nearest listed strike is far away.
+    atm_straddle = (float(bs_price(spot, spot, T, r, iv, "C", q) + bs_price(spot, spot, T, r, iv, "P", q))
+                    if not math.isnan(iv) else float("nan"))
     return {"strike": float(k), "T": T, "call_mid": cq["mid"], "put_mid": pq["mid"],
-            "straddle": cq["mid"] + pq["mid"], "call_iv": c_iv, "put_iv": p_iv,
-            "iv": float(np.mean(ivs)) if ivs else float("nan"),
+            "straddle": atm_straddle, "straddle_at_strike": cq["mid"] + pq["mid"],
+            "strike_gap_pct": abs(k / spot - 1) * 100, "call_iv": c_iv, "put_iv": p_iv,
+            "iv": iv, "iv_source": iv_source if ivs else "none",
             "spread_pct": max(spreads) if len(spreads) == 2 else float("nan"),
             "oi": oi, "stale": cq["stale"] or pq["stale"]}
 

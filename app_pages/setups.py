@@ -40,15 +40,17 @@ with st.sidebar:
 
 st.title("Today's Setups")
 st.caption("Gate thresholds live in the sidebar (tap » at the top left on a phone).")
+from ui.scan import scan_panel
+scan_panel(s)
 if snap is None:
-    empty(f"No snapshot yet. {msg} Run `python -m scanner.run` on your PC to create one.")
+    empty(f"No snapshot yet. {msg} Press Run scan now to create one.")
     st.stop()
 
 meta = snap["meta"]
 mkt_now = tc.market_open(pd.Timestamp.now(tz=tc.ET))
 days = meta.get("days") or []
 hero = [
-    stat("Snapshot", esc(data.fmt_time(meta.get("created"))), "When the scanner ran on your PC. The app never scans on load."),
+    stat("Snapshot", esc(data.fmt_time(meta.get("created"))), "When the last scan ran. The app scans only when you press Run scan now, never on load."),
     stat("Age", esc(data.age_text(meta.get("created"))), "How old these quotes are."),
     stat("Market now", "● open" if mkt_now else "○ closed", "NYSE calendar, including holidays and early closes."),
     stat("Scan type", "indicative" if meta.get("indicative") else "live",
@@ -97,7 +99,7 @@ for tab, mode in zip(tabs[:2], ranking.MODES):
         st.html(funnel_html(rk["funnel"][mode]))
         cards = rk["cards"][mode][: s.max_cards]
         if cards:
-            st.html(cards_grid(cards, data.open_tickers()))
+            st.html(cards_grid(cards))
             st.caption("Open a name in Deep Dive:")
             deep_dive_buttons([c["ticker"] for c in cards], mode)
         else:

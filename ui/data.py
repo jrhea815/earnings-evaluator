@@ -33,7 +33,15 @@ def data_dir() -> Path:
 def load_snapshot(data_dir: Path | None = None) -> tuple[dict | None, str]:
     """(snapshot or None, message). Never raises; never scans."""
     d = Path(data_dir) if data_dir else Path(st.session_state.get("_data_dir", DATA_DIR))
-    return _load(str(d), _mtime(d / "latest.json"))
+    best = _load(str(d), _mtime(d / "latest.json"))
+    if data_dir is None and "_data_dir" not in st.session_state:
+        from ui.scan import on_cloud, scan_dir           # the Run scan button's scratch folder on Cloud
+        if on_cloud() and (scan_dir() / "latest.json").exists():
+            alt = _load(str(scan_dir()), _mtime(scan_dir() / "latest.json"))
+            created = lambda x: str(((x[0] or {}).get("meta") or {}).get("created", ""))
+            if alt[0] is not None and created(alt) > created(best):
+                best = alt
+    return best
 
 
 def settings() -> Settings:
@@ -122,32 +130,3 @@ def refresh_ticker(ticker: str, snap: dict | None) -> tuple[bool, str]:
         return False, f"Live request failed: {res['error']}. Showing the snapshot instead."
     st.session_state.setdefault("live", {})[ticker] = {"res": snap_mod._restore(snap_mod.jsonable(res)), "at": now.isoformat()}
     return True, "Live data loaded."
-
-
-# ---------------------------------------------------------------- trades you took
-def positions_store():
-    from core.positions import JsonFileStore
-    return JsonFileStore(Path(st.session_state.get("_data_dir", DATA_DIR)) / "positions.json")
-
-
-def can_write() -> tuple[bool, str]:
-    """Writes are allowed when the app runs on your PC. Streamlit Community Cloud mounts repos under /mount/src and
-    its files do not persist, so the hosted app is read-only for trades."""
-    root = Path(__file__).resolve().parents[1]
-    if str(root).replace("\\", "/").startswith("/mount/src"):
-        return False, ("The hosted app can't save trades (its files reset). Take trades from the app on your PC; "
-                       "scan.bat pushes them here.")
-    d = Path(st.session_state.get("_data_dir", DATA_DIR))
-    try:
-        d.mkdir(parents=True, exist_ok=True)
-        probe = d / ".write_test"
-        probe.write_text("ok", encoding="utf-8")
-        probe.unlink()
-    except OSError:
-        return False, "The data folder is not writable here."
-    return True, ""
-
-
-def open_tickers() -> set[str]:
-    from core.positions import OPEN
-    return {p["ticker"] for p in positions_store().load() if p.get("status") == OPEN}

@@ -12,14 +12,18 @@ Research tool, not financial advice.
 ## How it fits together
 
 ```
-your PC (Task Scheduler)                     GitHub (private repo)            Streamlit Community Cloud
-scan.bat -> python -m scanner.run  --push-->  data/ snapshots, logs   --read-->  streamlit_app.py (read-only)
+Streamlit Community Cloud                                        GitHub (private repo)
+"Run scan now" -> python -m scanner.run (background) --commit-->  data/ snapshots, scorecard, logs
+streamlit_app.py  <---------------------- reads the newest snapshot ----------------------
 ```
 
-- The **scanner** runs on your PC, pulls quotes, does all the math, and writes a snapshot to `data/`.
-- `scan.bat` commits and pushes **only `data/`**. The hosted app reads the newest snapshot; it never scans on load.
-- The **scorecard**, paper-screener logs and your **trades** live in `data/` and are written on your PC (by the scanner,
-  or by the app when it runs locally). Files written by the hosted app do not persist, so it is read-only for them.
+- Nothing has to run on your PC. Press **Run scan now** on Today's Setups: the scanner pulls quotes, does all the
+  math and writes a snapshot (about 3 minutes, plus about 5 with the Before & After Earnings pass). You can leave
+  the page while it runs. The app never scans on page load.
+- Files the hosted app writes vanish when it restarts, so the scan commits its `data/` files to GitHub. That needs
+  the `GITHUB_TOKEN` and `GITHUB_REPO` secrets (below). Without them the scan still works, but its results last
+  only until the app restarts and the scorecard never builds up.
+- Optional: `scan.bat` on a PC with Task Scheduler does the same on a timetable and pushes `data/` with git.
 
 ## Run it locally
 
@@ -45,7 +49,7 @@ One-off builds (also refreshed weekly by `scan.bat`):
 .venv\Scripts\python -m scanner.peers             # sector P/E peer table (5-10 min)
 ```
 
-## Schedule the scan (Windows Task Scheduler)
+## Optional: scheduled scans on a PC (Windows Task Scheduler)
 
 Scan on weekdays mid-morning and again in the last hour of trading. The 3:00 PM run matters most: only live scans
 at or after 2:30 PM ET log straddle quotes for the paper screener, and the scorecard settles on reaction-day quotes.
@@ -75,11 +79,11 @@ Each run appends to `scan.log` (not committed). On early-close days (1:00 PM ET)
    *Source control* click **Connect here** → **Authorize streamlit**.
 3. **Create app** (upper right) → **Yup, I have an app**.
 4. Repository `<you>/earnings-evaluator`, Branch `main`, Main file path `streamlit_app.py`. Optionally pick an app URL.
-5. **Advanced settings**: Python **3.12**. Paste secrets (TOML, see below) if you use Tradier or Reddit. **Save**.
+5. **Advanced settings**: Python **3.12**. Paste secrets (TOML, see below): at least `GITHUB_TOKEN` and `GITHUB_REPO` so scans are saved. **Save**.
 6. **Deploy**. The first build installs `requirements.txt` and takes a few minutes.
 7. A private repo makes a private app (only you). To let someone else view it: **Share** (upper right) → enter an
    email → **Invite**. Free accounts get one private app.
-8. Every push from `scan.bat` updates `data/`; the app picks up the new snapshot automatically.
+8. Open the app and press **Run scan now**. Each scan commits to the repo; the app picks up the new snapshot automatically.
 
 Edit secrets later: workspace → the ⋮ menu next to the app → **Settings** → **Secrets** → **Save**.
 
@@ -90,6 +94,8 @@ See `.streamlit/secrets.toml.example`.
 
 | Key | What it turns on |
 | --- | --- |
+| `GITHUB_TOKEN` | Lets the Run scan button save results to the repo. A fine-grained personal access token: github.com → Settings → Developer settings → Fine-grained tokens → Generate. Repository access: only `earnings-evaluator`. Permissions: Contents, read and write. Pick an expiry and renew it when it lapses. |
+| `GITHUB_REPO` | `owner/name` of this repo, e.g. `jrhea815/earnings-evaluator`. (`GITHUB_BRANCH` defaults to `main`.) |
 | `TRADIER_TOKEN` | Options and prices from Tradier instead of Yahoo (we still compute IV ourselves). |
 | `TRADIER_SANDBOX` | Defaults to `"true"` (Tradier's delayed sandbox). Set `"false"` for a production token. |
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` | Reddit posts on Money vs. Mood. Reddit blocks anonymous requests; create a free "script" app at reddit.com/prefs/apps. |
@@ -115,5 +121,5 @@ squash old `data/` history or move snapshots to a release asset.
 
 - `core/`, `providers/`, `scanner/`: plain Python, no Streamlit; all logic and tests live here.
 - `app_pages/`, `ui/`, `streamlit_app.py`: display only.
-- `data/`: snapshots, scorecard, paper logs, trades, model report, peer table (written on your PC).
+- `data/`: snapshots, scorecard, paper logs, direction model and report, peer table (written by the scanner).
 - `CLAUDE.md`: the rules this project follows (data, math, hosting).

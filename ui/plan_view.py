@@ -1,4 +1,4 @@
-"""Action plan panel and the Take a Trade form, shown under each structure in Deep Dive."""
+"""Action plan panel, shown under each structure in Deep Dive."""
 from __future__ import annotations
 
 import pandas as pd
@@ -6,7 +6,6 @@ import streamlit as st
 
 from core import trading_calendar as tc
 from core.plan import action_plan
-from core.positions import new_position
 from ui import data
 from ui.theme import esc, money, note, num, pct, stat
 
@@ -59,35 +58,3 @@ def render_action_plan(t: dict, r: dict, s, key: str) -> dict:
         st.caption(f"Sizing: {sz['max_contracts']} contract(s) keep max loss within {sz['risk_pct']:g}% of "
                    f"${sz['portfolio']:,.0f}. Set the portfolio size on Settings or the paper tab.")
     return ap
-
-
-def take_trade_form(t: dict, r: dict, s, ap: dict, key: str) -> None:
-    ok, why = data.can_write()
-    held = [p for p in data.positions_store().load() if p.get("status") == "open" and p["ticker"] == r["ticker"]]
-    with st.popover("Take this trade", icon=":material/add_task:", disabled=t.get("stale", False),
-                    help="Record a trade you placed at your broker. This app never places orders."):
-        if held:
-            st.caption(f"You already track {len(held)} open {r['ticker']} trade(s).")
-        if not ok:
-            st.warning(why)
-            return
-        credit = t["net_fill"] < 0
-        with st.form(f"take_{key}"):
-            st.markdown(f"**{esc(r['ticker'])} {esc(t['structure'])}** `{t['legs']}` exp {r.get('expiry1')}")
-            contracts = st.number_input("Contracts", 1, 500, max(1, int(ap["sizing"]["max_contracts"] or 1)))
-            fill = st.number_input(f"Your actual {'credit received' if credit else 'debit paid'} per contract ($)",
-                                   0.0, 100000.0, float(abs(t["net_fill"])), 1.0,
-                                   help=f"Model fill {money(abs(t['net_fill']))}, mid {money(abs(t['net_mid']))}.")
-            top = (t.get("max_profit") if t.get("max_profit") not in (None, float("inf")) else abs(t["net_fill"]))
-            tgt = st.number_input("Profit target, total $ (0 = none)", 0.0, 1e7, 0.0, 10.0,
-                                  help=f"For reference, half the max profit is {money(top / 2 * 1)} per contract.")
-            lim = st.number_input("Loss limit, total $ (0 = none)", 0.0, 1e7, 0.0, 10.0,
-                                  help="A reminder line on the game plan. It cannot protect against the overnight gap.")
-            notes = st.text_area("Notes", placeholder="Why you took it, what would make you exit early…")
-            if st.form_submit_button("Save trade", type="primary"):
-                now = pd.Timestamp.now(tz=tc.ET)
-                entry_net = -fill if credit else fill
-                pos = new_position(t, r, contracts, entry_net, now, target=tgt or None, loss_limit=lim or None,
-                                   notes=notes, levels=ap.get("levels"))
-                data.positions_store().add(pos)
-                st.success(f"Saved. Track it on My Trades. Max loss at your entry: {money(pos['max_loss'] * contracts)}.")

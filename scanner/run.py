@@ -17,6 +17,7 @@ from pathlib import Path
 import pandas as pd
 
 from core import direction, logs, paper, scorecard, snapshot
+from scanner import publish
 from core import trading_calendar as tc
 from core.analyze import analyze_ticker, runup
 from core.event_vol import atm_snapshot
@@ -28,10 +29,10 @@ from providers.nasdaq import calendar_day
 SETTINGS_FILE = snapshot.DATA_DIR / "settings.json"
 
 
-def load_settings() -> Settings:
-    """Scanner settings: defaults, overridden by data/settings.json when present."""
+def load_settings(path: str | None = None) -> Settings:
+    """Scanner settings: defaults, overridden by data/settings.json (or `path`) when present."""
     try:
-        return Settings.from_dict(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
+        return Settings.from_dict(json.loads(Path(path or SETTINGS_FILE).read_text(encoding="utf-8")))
     except (FileNotFoundError, ValueError):
         return Settings()
 
@@ -74,14 +75,21 @@ def tickers_calendar(tickers: list[str], provider, log) -> tuple[list[dict], lis
     return rows, problems
 
 
+SECRET_KEYS = ("TRADIER_TOKEN", "TRADIER_SANDBOX", "GITHUB_TOKEN", "GITHUB_REPO", "GITHUB_BRANCH")
+
+
 def local_secrets() -> dict:
-    """The same .streamlit/secrets.toml the app uses, so a Tradier token set there also reaches the scanner."""
+    """Environment variables (the app passes its secrets this way), overlaid by .streamlit/secrets.toml if present."""
+    import os
     import tomllib
+    out = {k: os.environ[k] for k in SECRET_KEYS if os.environ.get(k)}
     p = Path(__file__).resolve().parents[1] / ".streamlit" / "secrets.toml"
     try:
-        return tomllib.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+        if p.exists():
+            out.update(tomllib.loads(p.read_text(encoding="utf-8")))
     except (OSError, tomllib.TOMLDecodeError):
-        return {}
+        pass
+    return out
 
 
 def ticker_fundamentals(provider, ticker: str, res: dict) -> dict:
@@ -226,25 +234,6 @@ def log_timing(timing_out: dict, provider, now, data_dir: Path, s, log) -> None:
         log(f"    {n}")
 
 
-def mark_positions(provider, now, data_dir: Path, s, log) -> None:
-    """Re-price every open trade you took (data/positions.json) so the app's game plan updates."""
-    from core import positions as pz
-    store = pz.JsonFileStore(data_dir / "positions.json")
-    ps = store.load()
-    open_ = [p for p in ps if p.get("status") == pz.OPEN]
-    if not open_:
-        return
-    out = []
-    for p in ps:
-        if p.get("status") == pz.OPEN:
-            m = pz.mark(p, provider, now, s.fill_share, s.commission)
-            p = pz.add_mark(p, m)
-            log(f"  position {p['ticker']} {p['structure']}: {m.get('method')}"
-                + (f", P&L {m['pnl_total']:+,.0f}" if m.get("pnl_total") is not None else f" ({m.get('error', '')})"))
-        out.append(p)
-    store.save(out)
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Earnings Evaluator scan")
     ap.add_argument("--start", help="first calendar day (YYYY-MM-DD); default today")
@@ -254,17 +243,48 @@ def main(argv=None) -> int:
     ap.add_argument("--no-log", action="store_true", help="do not touch the scorecard")
     ap.add_argument("--no-timing", action="store_true", help="skip the before/after-earnings pass")
     ap.add_argument("--data-dir", help=argparse.SUPPRESS)
+    ap.add_argument("--settings", help="settings JSON to use instead of data/settings.json")
+    ap.add_argument("--lock-file", help=argparse.SUPPRESS)
+    ap.add_argument("--publish", action="store_true",
+                    help="commit the new data/ files to GitHub (needs GITHUB_TOKEN and GITHUB_REPO)")
     a = ap.parse_args(argv)
+    data_dir = Path(a.data_dir) if a.data_dir else snapshot.DATA_DIR
+    before = publish.listing(data_dir) if a.publish else {}
+    try:
+        code = _scan(a, data_dir)
+        if a.publish and code == 0:
+            _publish(data_dir, before)
+        return code
+    finally:
+        if a.lock_file:
+            Path(a.lock_file).unlink(missing_ok=True)
 
+
+def _publish(data_dir: Path, before: dict) -> None:
+    cfg = publish.settings_from(local_secrets())
+    if cfg is None:
+        print("Not saved to GitHub: set GITHUB_TOKEN and GITHUB_REPO secrets to keep scans after the app restarts.",
+              flush=True)
+        return
+    up, gone = publish.changes(before, publish.listing(data_dir))
+    try:
+        sha = publish.commit_files(cfg, data_dir, up, gone,
+                                   f"Scan from the app {pd.Timestamp.now(tz=tc.ET):%Y-%m-%d %H:%M} ET")
+        print(f"Saved to GitHub: {len(up)} files updated, {len(gone)} removed ({sha[:7]})." if sha
+              else "Nothing new to save to GitHub.", flush=True)
+    except (publish.PublishError, OSError) as e:
+        print(f"Saving to GitHub failed: {e}", flush=True)
+
+
+def _scan(a, data_dir: Path) -> int:
     t0 = time.time()
-    s = load_settings()
+    s = load_settings(a.settings)
     if a.days:
         s.days_ahead = a.days
     if a.max:
         s.max_tickers = a.max
     if a.no_timing:
         s.timing_on = False
-    data_dir = Path(a.data_dir) if a.data_dir else snapshot.DATA_DIR
     log = lambda m: print(m, flush=True)
 
     now = pd.Timestamp.now(tz=tc.ET)
@@ -351,7 +371,6 @@ def main(argv=None) -> int:
         log_paper(results, watch, provider, context, now, data_dir, as_of, s, log)
         if timing_out and not indicative:
             log_timing(timing_out, provider, now, data_dir, s, log)
-    mark_positions(provider, now, data_dir, s, log)
 
     # ---- summary
     for mode in MODES:

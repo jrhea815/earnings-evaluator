@@ -46,15 +46,18 @@ Personal research tool. It never places orders. "No good setups today" is a corr
 - Display-only unless the walk-forward test beats the baseline; even then it adds debit spreads only when the user
   turns `ml_directional` on. Features use only data available before each report.
 
-## Action plans and tracked trades
+## Action plans
 - The action plan is rules applied to the model's numbers (price bands, exit rules, schedule, chart levels as
   context). Never phrase it as advice. Always show the overnight-gap note: stops do not cap gap losses.
-- "Take a Trade" records a trade the user placed at their broker; the app never places orders.
-- Trades live behind `core.positions.PositionStore`. Today: `data/positions.json`, written by the app only when it
-  runs on the user's PC and re-marked by the scanner. The hosted app is read-only for trades. A cloud database
-  store is planned (user decision, Dec 2026); add it as another PositionStore, not by changing the pages.
+- No trade tracker: it was removed so nothing depends on the user's PC (user decision, Dec 2026).
 
 ## Hosting rules
-- The scan (`python -m scanner.run`) runs on the user's PC and writes `data/`. The web app only reads snapshots; it never scans on page load.
-- The scorecard log lives in committed `data/` and is written by the scanner only. Scans outside market hours are "indicative" and not logged.
-- Secrets (`TRADIER_TOKEN`, Reddit keys) live in `.streamlit/secrets.toml`, never in the repo or in chat.
+- Nothing has to run on the user's PC. The scan runs when the user presses **Run scan now** in the app (a background
+  `python -m scanner.run`), never on page load. A PC (`scan.bat`) still works for anyone who wants scheduled scans.
+- On Streamlit Cloud the button's scan writes to a scratch folder, not the repo checkout, then commits its `data/`
+  files to GitHub in one commit (`scanner/publish.py`, `GITHUB_TOKEN` + `GITHUB_REPO` secrets). Without those
+  secrets the results last only until the app restarts, and the app says so.
+- The scorecard and logs live in committed `data/` and are written by the scanner only. Scans outside market hours
+  are "indicative" and not logged.
+- Secrets (`TRADIER_TOKEN`, `GITHUB_TOKEN`, Reddit keys) live in `.streamlit/secrets.toml` or Cloud secrets, never in
+  the repo or in chat.

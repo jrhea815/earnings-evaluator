@@ -7,14 +7,12 @@ from ui.theme import bad, chip, esc, kv, money, num, pct, signed_class, tier_chi
 MODE_CLS = {"IV Crush": "crush", "Big Move": "move"}
 
 
-def setup_card(c: dict, held: bool = False) -> str:
+def setup_card(c: dict) -> str:
     t = c["trade"]
     rep = c.get("report") or {}
     mode = c["mode"]
     credit = t["net_fill"] < 0
     flags = []
-    if held:
-        flags.append(chip("★ in My Trades", "You recorded an open trade on this name; see its game plan on My Trades.", "crush"))
     if not rep.get("confirmed", True):
         flags.append(chip("date unconfirmed", "Calendar sources disagree or the date is an estimate; see Deep Dive."))
     if c.get("ratios_disagree"):
@@ -53,9 +51,8 @@ def setup_card(c: dict, held: bool = False) -> str:
 </div>"""
 
 
-def cards_grid(cards: list[dict], held: set | None = None) -> str:
-    held = held or set()
-    return '<div class="ee-grid">' + "".join(setup_card(c, c["ticker"] in held) for c in cards) + "</div>"
+def cards_grid(cards: list[dict]) -> str:
+    return '<div class="ee-grid">' + "".join(setup_card(c) for c in cards) + "</div>"
 
 
 def paper_card(t: str, r: dict, p: dict, weights_note: str) -> str:

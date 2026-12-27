@@ -1,9 +1,8 @@
-"""Technicals, action plan levels, positions (store, mark, game plan, close), My Trades page."""
+"""Technicals and action plan levels."""
 import numpy as np
 import pandas as pd
 import pytest
 
-from core import positions as pz
 from core import technicals as tq
 from core.plan import action_plan, price_levels
 from core.settings import Settings
@@ -64,68 +63,3 @@ def test_action_plan_has_rules_and_schedule():
     assert [r["rule"] for r in ap["rules"]] == ["Close at the reaction close", "Hold to expiry"]
     assert any("Reaction close" in x["what"] for x in ap["schedule"])
     assert "gap" in ap["gap_note"]
-
-
-class Quotes:
-    def __init__(self, spot, mult=0.5):
-        self.s, self.m = spot, mult
-
-    def spot(self, t):
-        return self.s
-
-    def chain(self, t, e):
-        rows = lambda kind: pd.DataFrame([{"strike": l["strike"], "bid": l["bid"] * self.m, "ask": l["ask"] * self.m,
-                                           "lastPrice": l["mid"] * self.m} for l in CONDOR["legs_detail"] if l["kind"] == kind])
-        return rows("C"), rows("P")
-
-
-def _pos(target=150.0, limit=300.0):
-    return pz.new_position(CONDOR, RES, 2, -388.5, pd.Timestamp("2027-01-13 15:00", tz=ET), target=target,
-                           loss_limit=limit, levels=price_levels(CONDOR, RES, Settings()))
-
-
-def test_new_position_max_loss_uses_your_entry():
-    p = _pos()
-    assert p["max_loss"] == pytest.approx(1000 - 388.5 + 0.65 * 8)
-    assert p["status"] == pz.OPEN and len(p["legs"]) == 4
-
-
-def test_mark_values_close_at_fill_and_target_alert(tmp_path):
-    p = _pos()
-    m = pz.mark(p, Quotes(312.0, mult=0.2), pd.Timestamp("2027-01-14 15:00", tz=ET))
-    # closing value: longs sold below mid, shorts bought above mid; credit kept minus the cost to close
-    assert m["method"] == "live quotes" and m["pnl_total"] > 0
-    p = pz.add_mark(p, m)
-    gp = pz.game_plan(p, pd.Timestamp("2027-01-14 15:00", tz=ET))
-    assert gp["phase"] == "reaction day" and "target reached" in gp["alerts"]
-    store = pz.JsonFileStore(tmp_path / "positions.json")
-    store.add(p)
-    assert store.load()[0]["marks"][0]["pnl_total"] == pytest.approx(m["pnl_total"])
-
-
-def test_game_plan_phases_and_loss_limit():
-    p = pz.add_mark(_pos(), {"at": "x", "method": "live quotes", "spot": 290.0, "pnl_total": -500.0, "stale": False})
-    assert pz.game_plan(p, pd.Timestamp("2027-01-12 12:00", tz=ET))["phase"] == "before report"
-    after = pz.game_plan(p, pd.Timestamp("2027-01-14 16:30", tz=ET))
-    assert after["phase"] == "after reaction" and "time stop passed" in after["alerts"]
-    assert "loss limit reached" in after["alerts"]
-    assert pz.game_plan(p, pd.Timestamp("2027-01-15 17:00", tz=ET))["phase"] == "expired"
-
-
-def test_expired_mark_uses_intrinsic():
-    m = pz.mark(_pos(), Quotes(320.0), pd.Timestamp("2027-01-15 17:00", tz=ET))
-    assert m["method"].startswith("expired") and m["value_fill"] == 0
-    assert m["pnl_total"] == pytest.approx((388.5 - 5.2) * 2)
-
-
-def test_close_position_realized():
-    c = pz.close_position(_pos(), -100.0, pd.Timestamp("2027-01-14 15:55", tz=ET), "time stop (reaction close)")
-    assert c["status"] == pz.CLOSED and c["realized"] == pytest.approx((388.5 - 100 - 5.2) * 2)
-
-
-def test_scanner_marks_open_positions(tmp_path):
-    from scanner.run import mark_positions
-    store = pz.JsonFileStore(tmp_path / "positions.json")
-    store.add(_pos())
-    mark_positions(Quotes(311.0, 0.8), pd.Timestamp("2027-01-13 15:00", tz=ET), tmp_path, Settings(), lambda m: None)
-    assert len(store.load()[0]["marks"]) == 1

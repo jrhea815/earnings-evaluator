@@ -158,3 +158,12 @@ def test_pipeline_paper_block_with_mock():
     assert p["features"]["kink"] > 0 and p["features"]["vix"] == 17.0
     assert p["trade"]["structure"] == "Iron butterfly"
     assert res["direction"]["status"] == "no model"
+
+
+def test_eps_rows_keep_most_recent_oldest_first():
+    from core.analyze import _eps_rows
+    idx = pd.DatetimeIndex(pd.date_range("2015-01-15", periods=24, freq="91D")[::-1])
+    ed = pd.DataFrame({"EPS Estimate": 1.0, "Reported EPS": 1.1, "Surprise(%)": 10.0}, index=idx)
+    rows = _eps_rows(ed, pd.Timestamp("2030-01-01"))
+    assert len(rows) == 16
+    assert rows[-1]["date"] == str(idx.max().date()) and rows[0]["date"] < rows[-1]["date"]

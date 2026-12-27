@@ -271,6 +271,7 @@ def paper_block(row, provider, s, as_of, res, work, context) -> dict:
                 exit_day = tc.next_session(rep["report_date"])            # the paper closes at t+1
                 out["exit_date"] = str(exit_day.date())
                 tl = tc.year_fraction(max(react, exit_day), front)
+                out["time_left"] = tl
                 pre = res.get("pre_event", {}).get("sd", 0.0)
                 hist = work["hist"]
                 moves = hist["move"].to_numpy(float) if len(hist) else np.array([])
@@ -295,9 +296,11 @@ def runup(prices: pd.DataFrame, as_of, spy: pd.DataFrame | None = None) -> dict:
 
 
 def _eps_rows(ed: pd.DataFrame, report_day) -> list[dict]:
-    """Past reported EPS vs estimate from Yahoo's earnings-dates table."""
+    """Past reported EPS vs estimate from Yahoo's earnings-dates table, oldest first, the most recent 16.
+
+    Yahoo returns the table newest first, so it is sorted before trimming."""
     rows = []
-    for ts, r in ed.iterrows():
+    for ts, r in ed.sort_index().iterrows():
         if ts.normalize() >= report_day:
             continue
         est, act = r.get("EPS Estimate"), r.get("Reported EPS")

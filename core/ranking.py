@@ -115,3 +115,21 @@ def card_reason(c: dict, t: dict, mode: str) -> str:
     return (f"Options imply ±{c['implied_abs_pct']:.1f}% against a modeled {c['expected_abs_pct']:.1f}% "
             f"(ratio {c['ratio']:.2f}, {lab}), and the {t['structure'].lower()} shows "
             f"${t['ev_fill']:,.0f} EV per ${t['max_loss']:,.0f} at risk at your fill.")
+
+
+def rerank(tickers: list[dict], s, now=None) -> dict:
+    """Re-apply the gates to snapshot results with new thresholds: tier and price labels are recomputed from the
+    stored ATM spread, open interest and ratios. Structures and EVs stay as scanned (changing strikes needs a scan)."""
+    out = []
+    for c in tickers:
+        c = dict(c)
+        atm = c.get("atm1") or {}
+        if atm:
+            c["tier"] = liquidity_tier(atm.get("spread_pct"), atm.get("oi"), s)
+        if not _bad(c.get("ratio")):
+            c["ratio_label"] = price_label(c["ratio"], s)
+        if not _bad(c.get("ratio_sameq")):
+            c["ratio_sameq_label"] = price_label(c["ratio_sameq"], s)
+            c["ratios_disagree"] = c["ratio_label"] != c["ratio_sameq_label"]
+        out.append(c)
+    return rank(out, s, now)

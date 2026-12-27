@@ -15,9 +15,21 @@ if str(ROOT) not in sys.path:
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
+    """Block every outbound connection. Loopback stays open: Windows asyncio needs it for its internal self-pipe."""
+    real_connect = socket.socket.connect
+
+    def is_loopback(addr) -> bool:
+        host = addr[0] if isinstance(addr, tuple) and addr else addr
+        return host in ("127.0.0.1", "::1", "localhost")
+
+    def guard_connect(self, addr, *a, **k):
+        if is_loopback(addr):
+            return real_connect(self, addr, *a, **k)
+        raise RuntimeError("network access is blocked in tests")
+
     def guard(*args, **kwargs):
         raise RuntimeError("network access is blocked in tests")
-    monkeypatch.setattr(socket.socket, "connect", guard)
+    monkeypatch.setattr(socket.socket, "connect", guard_connect)
     monkeypatch.setattr(socket, "create_connection", guard)
 
 

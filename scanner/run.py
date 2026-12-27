@@ -74,6 +74,18 @@ def tickers_calendar(tickers: list[str], provider, log) -> tuple[list[dict], lis
     return rows, problems
 
 
+def ticker_fundamentals(provider, ticker: str, res: dict) -> dict:
+    """Estimates, earnings history and P/E vs sector peers (data/peers.csv). Failures are recorded, not raised."""
+    from core import fundamentals as fu
+    try:
+        f = fu.summarize(provider.fundamentals(ticker))
+    except Exception as e:
+        return {"errors": [f"fundamentals: {type(e).__name__}: {str(e)[:120]}"]}
+    f["peers"] = fu.peer_compare(ticker, f.get("sector"), f.get("trailing_pe"), f.get("forward_pe"),
+                                 f.get("market_cap"), fu.load_peers())
+    return f
+
+
 def scan_context(provider, as_of, data_dir: Path, problems: list, log) -> dict:
     """Scan-wide inputs: VIX, SPY and VIX closes, the cached direction model and the paper logs."""
     ctx = {"vix": float("nan"), "spy_close": None, "vix_close": None}
@@ -213,6 +225,8 @@ def main(argv=None) -> int:
     results = {}
     for i, row in enumerate(cal, 1):
         res = analyze_ticker(row, provider, s, as_of=as_of, now=now, context=context)
+        if not res.get("error"):
+            res["fundamentals"] = ticker_fundamentals(provider, row["ticker"], res)
         if spy_run and res.get("runup"):
             res["runup"].update({f"vs_spy{n}": res["runup"][f"chg{n}"] - spy_run.get(f"chg{n}", float("nan"))
                                  for n in (5, 10, 20)})

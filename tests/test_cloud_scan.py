@@ -152,3 +152,33 @@ def test_seed_and_running(tmp_path):
     assert scan.running(dst) is not None
     (dst / ".scan.lock").write_text(str(time.time() - 3600))
     assert scan.running(dst) is None and not (dst / ".scan.lock").exists()
+
+
+
+def test_scan_window_capped_at_two_months():
+    from core.settings import MAX_DAYS_AHEAD
+    from scanner.run import clamp_days
+    assert MAX_DAYS_AHEAD == 42
+    assert clamp_days(300) == 42 and clamp_days(42) == 42 and clamp_days(5) == 5 and clamp_days(0) == 1
+
+
+def test_scan_problem_headline():
+    from ui.scan import scan_problem
+    ok = "  [1/2] AAA  no past reports\n  [2/2] BBB  HTTPError 404\nDone in 40s\n"
+    assert scan_problem(ok) is None and scan_problem("") is None
+    assert scan_problem(ok + "Not saved to GitHub: set GITHUB_TOKEN").startswith("Not saved")
+    crash = "Calendar for 3 trading days:\nTraceback (most recent call last):\nKeyError: 'x'\n"
+    assert scan_problem(crash) == "KeyError: 'x'"
+    assert scan_problem("Calendar for 3 trading days:\n  [1/9] AAA ok\n") == "the scan ended without finishing"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="process probing is only used on Linux/macOS")
+def test_killed_scan_releases_lock(tmp_path):
+    import subprocess
+    import sys
+    from ui import scan
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    (tmp_path / ".scan.lock").write_text(f"{time.time()} {proc.pid}")
+    assert scan.running(tmp_path) is None and not (tmp_path / ".scan.lock").exists()
+    assert "Scan stopped" in (tmp_path / ".scan.log").read_text()

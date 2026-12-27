@@ -89,6 +89,7 @@ def test_stale_quotes_never_ranked(chain):
     tickers = [c["ticker"] for c in out["cards"][IV_CRUSH]]
     assert "GOOD" in tickers and "STALE" not in tickers                   # ...never ranked
     assert out["status"]["STALE"][IV_CRUSH] == "failed: no stale legs"
+    assert [c["ev_rank"] for c in out["cards"][IV_CRUSH]] == list(range(1, len(tickers) + 1))
 
 
 def test_gates_and_funnel(chain):

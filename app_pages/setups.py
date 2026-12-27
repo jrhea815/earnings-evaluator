@@ -30,7 +30,11 @@ with st.sidebar:
     oi = st.number_input("Min ATM open interest (call + put)", 0, 5000, int(s.min_atm_oi), 50)
     show_u = st.toggle("Show Untradeable names", s.show_untradeable,
                        help="Off by default: their quotes are too wide or too thin to trust.")
-    n_cards = st.slider("Cards per tab", 1, 10, int(s.max_cards))
+    n_cards = st.slider("Cards per tab", 1, 20, min(int(s.max_cards), 20),
+                        help="The best cards by EV at your fill ÷ max loss are the ones shown.")
+    st.radio("Order cards by", [ranking.BY_EXPIRY, ranking.BY_EV], key="card_order",
+                     help="Changes only the order. Which cards appear always comes from EV ÷ max loss; each card "
+                          "shows its rank.")
     if st.button("Reset to defaults", width="stretch"):
         st.session_state.pop("settings", None)
         st.rerun()
@@ -97,7 +101,7 @@ for tab, mode in zip(tabs[:2], ranking.MODES):
     with tab:
         st.caption(blurb[mode])
         st.html(funnel_html(rk["funnel"][mode]))
-        cards = rk["cards"][mode][: s.max_cards]
+        cards = ranking.show_cards(rk["cards"][mode], s.max_cards, st.session_state.get("card_order", ranking.BY_EXPIRY))
         if cards:
             st.html(cards_grid(cards))
             st.caption("Open a name in Deep Dive:")
@@ -193,8 +197,12 @@ with tabs[2]:
             note(f"Only {n_pool} scored names in the pool, so quintile labels are unreliable. They firm up as live "
                  "scans log more names.")
         wn = "Weights: " + ", ".join(f"{paper_mod.FEATURES[k][1]} {v:g}" for k, v in s.paper_weights.items())
-        if shown:
-            st.html('<div class="ee-grid">' + "".join(paper_card(t, r, r["paper"], wn) for t, r in shown[:12]) + "</div>")
+        top12 = shown[:12]                       # best 12 by paper score; display order follows the sidebar choice
+        if st.session_state.get("card_order", ranking.BY_EXPIRY) == ranking.BY_EXPIRY:
+            top12 = sorted(top12, key=lambda x: (str(x[1]["paper"].get("front") or "9999-12-31"),
+                                                 str(x[1]["report"]["report_date"])))
+        if top12:
+            st.html('<div class="ee-grid">' + "".join(paper_card(t, r, r["paper"], wn) for t, r in top12) + "</div>")
         else:
             empty("No names in the selected quintiles pass these filters.")
 

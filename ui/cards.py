@@ -25,9 +25,11 @@ def setup_card(c: dict) -> str:
     implied, model = c.get("implied_abs_pct"), c.get("expected_abs_pct")
     label = c.get("ratio_label", "")
     arrow = "▲" if label == "rich" else "▼" if label == "cheap" else "•"
+    rank = chip(f"#{c['ev_rank']} by EV ÷ risk", "Rank among this tab's cards by EV at your fill ÷ max loss.") \
+        if c.get("ev_rank") else ""
     return f"""
 <div class="ee-card {MODE_CLS.get(mode, '')}">
-  <div class="ee-head"><span class="ee-tkr">{esc(c['ticker'])}</span>{tier_chip(c.get('tier'))}</div>
+  <div class="ee-head"><span class="ee-tkr">{esc(c['ticker'])}</span>{tier_chip(c.get('tier'))}{rank}</div>
   <div class="ee-co" title="{esc(c.get('company', ''))}">{esc(c.get('company', ''))}</div>
   <div class="ee-sub" title="Report date and session; enter by the close of the last session before the news.">
     Reports {esc(rep.get('report_date', '?'))} {esc(session)} · enter by {esc(fmt_time(c.get('enter_by')))}</div>
@@ -39,7 +41,7 @@ def setup_card(c: dict) -> str:
     {kv('EV at fill', money(t['ev_fill'], True), 'Average P&L per contract at the next close after the IV crush, over 20,000 simulated moves, at your fill, after commissions.', signed_class(t['ev_fill']))}
     {kv('EV range', ev_rng, '5th to 95th percentile of EV across 200 bootstrap resamples of past moves.')}
     {kv('P(profit)', pct(t['p_profit'], 0, frac=True), 'Share of simulated moves that end in profit at the next close.')}
-    {kv('EV / risk', pct(t.get('ev_per_risk'), 1, True, frac=True), 'EV at fill divided by max loss. This is what ranks the cards.', signed_class(t.get('ev_per_risk')))}
+    {kv('EV / risk', pct(t.get('ev_per_risk'), 1, True, frac=True), 'EV at fill divided by max loss. This picks which cards are shown (the #rank at the top).', signed_class(t.get('ev_per_risk')))}
   </div>
   <div title="Options imply the first number (event part isolated from base volatility); the stock's own history, through the model blend, suggests the second.">
     <span class="ee-k">Implied vs expected</span>

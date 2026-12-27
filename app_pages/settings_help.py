@@ -15,7 +15,7 @@ tab_s, tab_h = st.tabs(["Settings", "Help"])
 
 GROUPS = {
     "Universe and history": [
-        ("days_ahead", "Trading days of reports per scan", "int", 1, 10),
+        ("days_ahead", "Trading days of reports per scan (42 = about 2 months)", "int", 1, 42),
         ("min_market_cap", "Min market cap ($)", "float", 0.0, 1e12),
         ("min_price", "Min stock price ($)", "float", 0.0, 1000.0),
         ("max_tickers", "Max tickers per scan", "int", 10, 2000),
@@ -142,7 +142,7 @@ It never places orders. "No good setups today" is a correct answer; filters are 
    shown too, and disagreement is flagged.
 4. **Trade value.** Each structure is valued at the close after the report, once the event volatility has left
    the options, at your assumed fill (mid minus half of the half-spread), with commissions both ways.
-5. **Gates, then sort.** No composite score: every name must pass every gate, and survivors sort by EV ÷ max loss.
+5. **Gates, then sort.** No composite score: every name must pass every gate, and the best survivors by EV ÷ max loss are shown, nearest option expiration first by default (sidebar: Order cards by). Each card shows its EV ÷ risk rank. A scan looks at most 42 trading days (about 2 months) ahead.
 
 ### Things to know
 - **American vs European.** US equity options are American; Black-Scholes treats them as European. Early exercise

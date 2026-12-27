@@ -20,6 +20,7 @@ import pandas as pd
 import streamlit as st
 
 from core import trading_calendar as tc
+from core.settings import MAX_DAYS_AHEAD
 from ui import data
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,15 +42,47 @@ def _lock(d: Path) -> Path:
     return d / ".scan.lock"
 
 
+def _alive(pid: int) -> bool:
+    """Whether the scan process still runs. Only checked on Linux/macOS (Streamlit Cloud); on Windows the 45-minute
+    limit is the only check, because os.kill there would end the process instead of probing it."""
+    if os.name == "nt" or pid <= 0:
+        return True
+    try:
+        done, _ = os.waitpid(pid, os.WNOHANG)        # our own child: reap it if it ended
+        return done == 0
+    except ChildProcessError:
+        pass
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+
+
 def running(d: Path) -> float | None:
-    """Start time (epoch) of a scan in progress, or None. A lock older than 45 minutes is treated as dead."""
+    """Start time (epoch) of a scan in progress, or None. The lock holds "start_time pid". A lock older than 45
+    minutes, or whose process has ended without removing it (killed, e.g. out of memory), is treated as dead."""
     lk = _lock(d)
     try:
-        started = float(lk.read_text(encoding="utf-8").strip() or 0)
+        parts = lk.read_text(encoding="utf-8").split()
+        started = float(parts[0]) if parts else 0.0
+        pid = int(parts[1]) if len(parts) > 1 else 0
     except (OSError, ValueError):
         return None
     if time.time() - started > STALE_LOCK_S:
         lk.unlink(missing_ok=True)
+        return None
+    if not _alive(pid):
+        lk.unlink(missing_ok=True)
+        try:
+            with open(d / ".scan.log", "a", encoding="utf-8") as f:
+                f.write("\nScan stopped: the process ended before finishing, without an error message. On Streamlit "
+                        "Cloud this usually means it ran out of memory: try fewer names or turn off Before & After "
+                        "Earnings.\n")
+        except OSError:
+            pass
         return None
     return started
 
@@ -87,10 +120,14 @@ def start(s, days: int, timing: bool, max_names: int) -> tuple[bool, str]:
     log = open(d / ".scan.log", "w", encoding="utf-8")
     kw = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
-        subprocess.Popen(cmd, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT, env=env, **kw)
+        proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT, env=env, **kw)
     except OSError as e:
         _lock(d).unlink(missing_ok=True)
         return False, f"Could not start the scan: {e}"
+    finally:
+        log.close()                                  # the child keeps its own handle
+    if _lock(d).exists():                            # unless it already finished
+        _lock(d).write_text(f"{time.time()} {proc.pid}", encoding="utf-8")
     return True, "Scan started."
 
 
@@ -111,13 +148,19 @@ def scan_panel(s) -> None:
                          "Before & After Earnings pass."):
         if not tc.market_open(pd.Timestamp.now(tz=tc.ET)):
             st.caption("The market is closed: quotes are stale, so this scan will be indicative and not logged.")
-        days = st.number_input("Trading days of reports", 1, 10, int(s.days_ahead))
+        days = st.slider("Reports in the next … trading days", 1, MAX_DAYS_AHEAD,
+                         min(int(s.days_ahead), MAX_DAYS_AHEAD),
+                         help="Up to 42 trading days, about 2 months. Longer windows hold more names, so the "
+                              "largest companies are kept up to Max names.")
+        span = tc.trading_days(tc.today_et(), int(days))
+        st.caption(f"Reports from {span[0]:%a %b %d} through {span[-1]:%a %b %d, %Y}.")
         max_names = st.number_input("Max names", 10, 400, int(s.max_tickers), 10)
         timing = st.toggle("Include Before & After Earnings (+~5 min)", bool(s.timing_on))
         if on_cloud() and not data._secrets().get("GITHUB_TOKEN"):
             st.caption("No GITHUB_TOKEN secret: results last until the app restarts, and the scorecard won't build "
                        "up. See the README.")
         if st.button("Start scan", type="primary", width="stretch"):
+            data.update_settings(days_ahead=int(days), max_tickers=int(max_names), timing_on=bool(timing))
             ok, msg = start(s, int(days), timing, int(max_names))
             (st.success if ok else st.warning)(msg)
             if ok:
@@ -126,9 +169,36 @@ def scan_panel(s) -> None:
     if busy:
         _progress(d)
     else:
-        tail = log_tail(d, 3)
-        if tail and any(w in tail for w in ("Saving to GitHub failed", "Not saved to GitHub", "Traceback")):
-            st.caption("Last scan: " + tail.splitlines()[-1])
+        last_scan_report(d)
+
+
+SAVE_WORDS = ("Saving to GitHub failed", "Not saved to GitHub")
+PROBLEM_WORDS = SAVE_WORDS + ("Traceback", "Error", "error:", "Scan stopped", "Too Many Requests",
+                 "rate limit")
+
+
+def scan_problem(tail: str) -> str | None:
+    """The line to headline if the last scan's log shows a problem, else None. A finished scan's per-name data
+    errors are normal, so only a failed save to GitHub counts there."""
+    if not tail:
+        return None
+    finished = "Done in" in tail
+    words = SAVE_WORDS if finished else PROBLEM_WORDS
+    bad = [ln.strip() for ln in tail.splitlines() if any(w in ln for w in words)]
+    if finished and not bad:
+        return None
+    return bad[-1] if bad else "the scan ended without finishing"
+
+
+def last_scan_report(d: Path) -> None:
+    """After a scan from the button: if its log shows a problem, say so and show the log's end, so it can be read
+    (or copied) without access to the server's own logs."""
+    tail = log_tail(d, 60)
+    head = scan_problem(tail)
+    if head is None:
+        return
+    with st.expander(f"Last scan had a problem: {head[:120]}", icon=":material/error:"):
+        st.code(tail, language=None)
 
 
 @st.fragment(run_every=5)

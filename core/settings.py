@@ -4,6 +4,9 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, fields
 
 
+MAX_DAYS_AHEAD = 42                     # about 2 months of trading days: the furthest a scan looks for reports
+
+
 def _paper_defaults():
     from core.paper import DEFAULT_SIGNS, DEFAULT_WEIGHTS
     return DEFAULT_WEIGHTS, DEFAULT_SIGNS
@@ -12,7 +15,7 @@ def _paper_defaults():
 @dataclass
 class Settings:
     # ---- universe (scanner notebook, section 1) ----
-    days_ahead: int = 3                 # trading days of the earnings calendar to scan
+    days_ahead: int = 3                 # trading days of the earnings calendar to scan (1 to MAX_DAYS_AHEAD)
     min_market_cap: float = 300e6       # skip companies smaller than this ($)
     min_price: float = 3.0              # skip stocks trading below this ($)
     max_tickers: int = 250              # cap on tickers pulled, largest market caps first

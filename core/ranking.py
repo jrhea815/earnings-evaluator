@@ -105,9 +105,25 @@ def rank(candidates: list[dict], s, now=None) -> dict:
             cards.append({**{k: c.get(k) for k in CARD_KEYS}, "trade": best, "mode": mode,
                           "reason": card_reason(c, best, mode)})
         cards.sort(key=lambda x: x["trade"]["ev_per_risk"], reverse=True)
+        for i, card in enumerate(cards, 1):
+            card["ev_rank"] = i
         result["funnel"][mode] = funnel
         result["cards"][mode] = cards
     return result
+
+
+BY_EXPIRY, BY_EV = "Nearest expiration", "EV ÷ max loss"
+
+
+def show_cards(cards: list[dict], n: int, order: str = BY_EXPIRY) -> list[dict]:
+    """The n cards to show. Which cards always comes from the ranking (EV at the fill ÷ max loss); `order` only
+    changes the display order: nearest option expiration first (then earliest report, then rank), or by rank."""
+    top = sorted(cards, key=lambda c: c.get("ev_rank") or 0)[:n]
+    if order == BY_EV:
+        return top
+    return sorted(top, key=lambda c: (str(c.get("expiry1") or "9999-12-31"),
+                                      str((c.get("report") or {}).get("report_date") or "9999-12-31"),
+                                      c.get("ev_rank") or 0))
 
 
 def card_reason(c: dict, t: dict, mode: str) -> str:

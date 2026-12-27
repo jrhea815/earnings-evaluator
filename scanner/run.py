@@ -22,11 +22,16 @@ from core import trading_calendar as tc
 from core.analyze import analyze_ticker, runup
 from core.event_vol import atm_snapshot
 from core.ranking import MODES, rank
-from core.settings import Settings
+from core.settings import MAX_DAYS_AHEAD, Settings
 from providers import DataError, get_provider
 from providers.nasdaq import calendar_day
 
 SETTINGS_FILE = snapshot.DATA_DIR / "settings.json"
+
+
+def clamp_days(n) -> int:
+    """Trading days of reports to scan: 1 to MAX_DAYS_AHEAD (about 2 months)."""
+    return max(1, min(int(n), MAX_DAYS_AHEAD))
 
 
 def load_settings(path: str | None = None) -> Settings:
@@ -281,6 +286,7 @@ def _scan(a, data_dir: Path) -> int:
     s = load_settings(a.settings)
     if a.days:
         s.days_ahead = a.days
+    s.days_ahead = clamp_days(s.days_ahead)
     if a.max:
         s.max_tickers = a.max
     if a.no_timing:

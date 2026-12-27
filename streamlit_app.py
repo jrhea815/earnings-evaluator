@@ -11,6 +11,8 @@ PAGES = {
     "Trade ideas": [
         st.Page("app_pages/setups.py", title="Today's Setups", icon=":material/target:", default=True),
         st.Page("app_pages/deep_dive.py", title="Ticker Deep Dive", icon=":material/query_stats:", url_path="deep-dive"),
+        st.Page("app_pages/timing.py", title="Before & After Earnings", icon=":material/event_upcoming:",
+                url_path="timing"),
         st.Page("app_pages/chain.py", title="Options Chain", icon=":material/table_chart:", url_path="chain"),
     ],
     "Context and tracking": [

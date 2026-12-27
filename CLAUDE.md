@@ -30,6 +30,16 @@ Personal research tool. It never places orders. "No good setups today" is a corr
   (`data/straddle_log.csv`, `data/iv_history.csv`). A fitted model may replace the heuristic only once that log is
   large enough and passes a walk-forward test.
 
+## Before & After Earnings (Gao-Xing-Zhang 2018; Chung-Louis 2017)
+- Built from abstracts only (full texts paywalled). Pre-earnings long ATM straddle: buy at the close 3 sessions before
+  the report, sell at the last close before the news; never held through the report. HV-IV with a BEFORE/AFTER tag
+  is shown as a tag, with the conflicting evidence next to it, never as a signal.
+- Labeled "paper heuristic, not fitted"; own page; never changes the main ranking. A post-earnings rich-vol idea is
+  shown only as a defined-risk structure.
+- A light pass in the scanner (`core/timing.py`, no model fits). Live 3 PM scans log real straddle quotes at entry and
+  exit (`data/pre_straddle_log.csv`); a fitted rule may replace the heuristic only after that log passes a
+  walk-forward test.
+
 ## Direction model
 - UP / DOWN / FLAT (inside +/-0.5x the stock's own average past move), gradient-boosted trees on historical stock
   reactions, walk-forward tested against class frequencies (`python -m scanner.train_direction`).

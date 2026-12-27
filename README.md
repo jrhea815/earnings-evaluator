@@ -31,6 +31,10 @@ uv venv .venv --python 3.12      # or: python -m venv .venv
 .venv\Scripts\python -m streamlit run streamlit_app.py
 ```
 
+Each calendar scan also runs a light before/after-earnings pass (reports 3 to 18 sessions ahead, and names that
+reported in the last 15 sessions) for the Before & After Earnings page. It adds a few minutes; skip it with
+`--no-timing` or turn it off in Settings.
+
 Useful scanner options: `--start 2027-01-12 --days 4` (look ahead), `--tickers JPM,DAL` (specific names),
 `--max 50`, `--no-log`. Tests: `.venv\Scripts\python -m pytest` (no network).
 

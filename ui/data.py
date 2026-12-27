@@ -26,6 +26,10 @@ def _load(data_dir: str, stamp: float):
     return snap_mod.latest(Path(data_dir))
 
 
+def data_dir() -> Path:
+    return Path(st.session_state.get("_data_dir", DATA_DIR))
+
+
 def load_snapshot(data_dir: Path | None = None) -> tuple[dict | None, str]:
     """(snapshot or None, message). Never raises; never scans."""
     d = Path(data_dir) if data_dir else Path(st.session_state.get("_data_dir", DATA_DIR))

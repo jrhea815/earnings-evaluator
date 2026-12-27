@@ -57,6 +57,15 @@ GROUPS = {
         ("paper_max_spread_pct", "Max straddle spread %", "float", 1.0, 60.0),
         ("iv_watch_days", "Trading days ahead whose IV is logged", "int", 1, 20),
     ],
+    "Before & after earnings": [
+        ("timing_on", "Run the before/after-earnings pass in each calendar scan", "bool", None, None),
+        ("timing_window_days", "Window in sessions (before and after)", "int", 5, 30),
+        ("timing_max_pre", "Max upcoming names", "int", 10, 300),
+        ("timing_max_post", "Max names that just reported", "int", 10, 300),
+        ("pre_entry_days", "Buy the straddle N sessions before the report", "int", 1, 10),
+        ("pre_max_spread_pct", "Max straddle spread %", "float", 1.0, 60.0),
+        ("pre_min_features", "Characteristics needed (of 6)", "int", 1, 6),
+    ],
     "Options chain and activity": [
         ("chain_range_pct", "Strike range ± %", "float", 1.0, 60.0),
         ("activity_expiries", "Expiries scanned for unusual activity", "int", 1, 12),
@@ -150,6 +159,10 @@ It never places orders. "No good setups today" is a correct answer; filters are 
   beat simply guessing from how often each outcome happens. It is shown for reference only.
 - **Short Straddle (paper)** follows Gallardo Loya (SSRN 6522038) with a transparent heuristic, not the paper's
   fitted model, and always suggests the defined-risk iron butterfly instead of a naked straddle.
+- **Before & After Earnings** has two research screens. The pre-earnings straddle follows Gao, Xing & Zhang (2018,
+  JFQA): buy 3 sessions before the report, sell at the last close before the news. The HV − IV tag follows Chung &
+  Louis (2017, J. Empirical Finance). Both are labeled heuristics built from abstracts, and other studies dispute the
+  HV − IV effect. Live 3 PM scans log real pre-earnings straddle quotes as a forward test.
 - **Money vs. Mood** is context. Post tone is a weak, noisy signal.
 
 ### Glossary

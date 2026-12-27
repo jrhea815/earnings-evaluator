@@ -82,6 +82,15 @@ class Settings:
     risk_pct: float = 1.0               # max loss per trade as % of portfolio, for the sizing calculator
     iv_watch_days: int = 7              # trading days ahead whose 30d ATM IV is logged (feeds the 5-session IV change)
 
+    # ---- before / after earnings timing screens (Gao-Xing-Zhang 2018; Chung-Louis 2017) ----
+    timing_on: bool = True              # run the light pre/post-earnings pass in each calendar scan
+    timing_window_days: int = 15        # pre: reports 3..(3+15) sessions ahead; post: reported in the last 15 sessions
+    timing_max_pre: int = 80            # cap on upcoming names in the light pass, largest market caps first
+    timing_max_post: int = 60           # cap on names that just reported
+    pre_entry_days: int = 3             # buy the straddle at the close this many sessions before the report date
+    pre_max_spread_pct: float = 10.0    # hide pre-earnings straddles whose bid-ask spread exceeds this % of premium
+    pre_min_features: int = 4           # of the 6 characteristics, how many must be available to score a name
+
     # ---- direction model ----
     ml_directional: bool = False        # let the direction model add debit spreads, only if it beat the baseline
 

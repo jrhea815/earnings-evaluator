@@ -178,6 +178,54 @@ def log_paper(results, watch, provider, context, now, data_dir: Path, as_of, s, 
         log(f"    {n}")
 
 
+def timing_pass(provider, s, as_of, start, log) -> dict:
+    """Light pre/post-earnings pass for the Before & After Earnings screens (no model fits, no structures)."""
+    import dataclasses
+    from core import timing
+    out = {"pre": [], "post": [], "problems": []}
+    w = s.timing_window_days
+    pre_days = tc.trading_days(start, s.pre_entry_days + w + 1)[s.pre_entry_days:]
+    post_days, d = [], as_of
+    for _ in range(w):
+        d = tc.previous_session(d)
+        post_days.append(d)
+    for mode, days, cap in (("pre", pre_days, s.timing_max_pre), ("post", post_days[::-1], s.timing_max_post)):
+        log(f"Before/after earnings, {mode}: calendar for {len(days)} sessions")
+        cal, _, probs = build_calendar(days, dataclasses.replace(s, max_tickers=cap), lambda m: None)
+        out["problems"] += probs
+        for i, row in enumerate(cal, 1):
+            try:
+                x = timing.light_inputs(row, provider, s, as_of, mode)
+            except Exception as e:          # one bad name never stops the scan; it is recorded
+                x = {"ticker": row["ticker"], "report_date": str(row["report_date"]), "mode": mode,
+                     "error": f"{type(e).__name__}: {str(e)[:120]}"}
+            out[mode].append(x)
+        log(f"  {mode}: {len(cal)} names, {sum(1 for x in out[mode] if not x.get('error'))} fetched")
+    eligible, funnel = timing.pre_gates(out["pre"], s)
+    out["pre_meta"] = {"funnel": funnel, **timing.score_pre(eligible)}
+    for x in out["pre"]:
+        x["eligible"] = x in eligible
+    out["hv_iv_meta"] = timing.tag_hv_iv([x for x in out["pre"] if not x.get("error")],
+                                         [x for x in out["post"] if not x.get("error")], as_of)
+    return out
+
+
+def log_timing(timing_out: dict, provider, now, data_dir: Path, s, log) -> None:
+    """Forward test with real quotes: pre-earnings straddle at the entry close and at the exit close."""
+    from core import timing
+    if not logs.late_session(now):
+        return
+    path = data_dir / "pre_straddle_log.csv"
+    lg = timing.load_log(path)
+    lg, n_in = timing.log_pre_entries(lg, [x for x in timing_out.get("pre", []) if x.get("eligible")], now, s.fill_share)
+    lg, notes = timing.log_pre_exits(lg, provider, now, s.fill_share)
+    if n_in or notes:
+        lg.to_csv(path, index=False)
+    log(f"  pre-earnings log: {n_in} entries, {len(notes)} exit notes")
+    for n in notes:
+        log(f"    {n}")
+
+
 def mark_positions(provider, now, data_dir: Path, s, log) -> None:
     """Re-price every open trade you took (data/positions.json) so the app's game plan updates."""
     from core import positions as pz
@@ -204,6 +252,7 @@ def main(argv=None) -> int:
     ap.add_argument("--tickers", help="comma-separated tickers instead of the calendar")
     ap.add_argument("--max", type=int, help="cap on tickers")
     ap.add_argument("--no-log", action="store_true", help="do not touch the scorecard")
+    ap.add_argument("--no-timing", action="store_true", help="skip the before/after-earnings pass")
     ap.add_argument("--data-dir", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
 
@@ -213,6 +262,8 @@ def main(argv=None) -> int:
         s.days_ahead = a.days
     if a.max:
         s.max_tickers = a.max
+    if a.no_timing:
+        s.timing_on = False
     data_dir = Path(a.data_dir) if a.data_dir else snapshot.DATA_DIR
     log = lambda m: print(m, flush=True)
 
@@ -264,6 +315,10 @@ def main(argv=None) -> int:
                                f"vs model {res.get('expected_abs_pct', float('nan')):.1f}%")
         log(f"  [{i}/{len(cal)}] {row['ticker']:<6} {tag}")
 
+    timing_out = None
+    if s.timing_on and not a.tickers:
+        timing_out = timing_pass(provider, s, as_of, start, log)
+
     ranking = rank(list(results.values()), s, now=now)
     paper_meta = score_paper(results, context["straddle_log"], s)
     meta = {"created": now.isoformat(), "as_of": str(as_of.date()), "market_open": is_open, "indicative": indicative,
@@ -273,7 +328,7 @@ def main(argv=None) -> int:
             "vix": context.get("vix"), "paper": paper_meta,
             "direction_model": (context["direction_model"] or {}).get("meta") if context.get("direction_model") else None,
             "direction_report": (context["direction_model"] or {}).get("report") if context.get("direction_model") else None}
-    snap = {"meta": meta, "calendar": cal, "tickers": results, "ranking": ranking}
+    snap = {"meta": meta, "calendar": cal, "tickers": results, "ranking": ranking, "timing": timing_out}
     path = snapshot.write(snap, now, data_dir)
     log(f"\nSnapshot written: {path.relative_to(data_dir.parent)}  ({path.stat().st_size / 1024:,.0f} KB)")
 
@@ -294,6 +349,8 @@ def main(argv=None) -> int:
             log(f"  scorecard: {len(sc) - before} new setups logged")
         scorecard.save(sc, sc_path)
         log_paper(results, watch, provider, context, now, data_dir, as_of, s, log)
+        if timing_out and not indicative:
+            log_timing(timing_out, provider, now, data_dir, s, log)
     mark_positions(provider, now, data_dir, s, log)
 
     # ---- summary

@@ -10,7 +10,7 @@ from core import snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ["app_pages/setups.py", "app_pages/deep_dive.py", "app_pages/chain.py", "app_pages/mood.py",
-         "app_pages/scorecard.py", "app_pages/settings_help.py", "app_pages/trades.py"]
+         "app_pages/scorecard.py", "app_pages/settings_help.py", "app_pages/trades.py", "app_pages/timing.py"]
 
 
 def _snap_dir(tmp_path, kind):
@@ -92,3 +92,32 @@ def test_my_trades_with_positions(tmp_path, monkeypatch):
     at = _run("app_pages/trades.py", d)
     assert not at.exception
     assert any("Game plan" in h.proto.body for h in at.get("html"))
+
+
+def test_timing_page_with_data(tmp_path, monkeypatch):
+    monkeypatch.chdir(ROOT)
+    import pandas as pd
+    from core import timing
+    from core.settings import Settings
+    from tests.mock_provider import AS_OF, MockData
+    from tests.test_timing import _rows
+    pre = _rows(30)
+    ok, funnel = timing.pre_gates(pre, Settings())
+    meta = timing.score_pre(ok)
+    for x in pre:
+        x.update(eligible=x in ok, report_date="2026-11-30", entry_date="2026-11-25", exit_date="2026-11-30",
+                 session="after close", strike=50.0, expiry="2026-12-04", iv30=0.3,
+                 carry={"carry": -40.0, "need_move_pct": 5.0, "now_move_pct": 4.5})
+        x["hv_iv"] = (x["hv252"] - 0.3) * 100
+    post = [{"ticker": f"A{i}", "report_date": "2026-11-02", "hv252": 0.2, "iv30": 0.3 + i / 50,
+             "hv_iv": -10.0 - i} for i in range(8)]
+    hv = timing.tag_hv_iv(pre, post, AS_OF)
+    d = tmp_path / "t"
+    d.mkdir()
+    snapshot.write({"schema": 1, "meta": {"created": "2026-11-10T15:00:00-05:00", "n_tickers": 0}, "calendar": [],
+                    "tickers": {}, "ranking": {},
+                    "timing": {"pre": pre, "post": post, "pre_meta": {"funnel": funnel, **meta}, "hv_iv_meta": hv}},
+                   pd.Timestamp("2026-11-10 15:00", tz="America/New_York"), d)
+    at = _run("app_pages/timing.py", d)
+    assert not at.exception, at.exception
+    assert len(at.dataframe) >= 2

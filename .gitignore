@@ -1,0 +1,15 @@
+# secrets
+.streamlit/secrets.toml
+
+# virtual environments
+.venv/
+venv/
+env/
+
+# reference notebooks and their outputs (kept locally, never committed)
+reference/
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/

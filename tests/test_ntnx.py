@@ -1,0 +1,77 @@
+"""Known answers from a real NTNX trade: spot 54.27, r = 0.04, T1 = 24/365, T2 = 52/365."""
+import numpy as np
+import pytest
+
+from core.evaluate import pnl_next_close, value_after_crush
+from core.event_vol import isolate_event
+from core.structures import Leg, Structure, IV_CRUSH, has_naked_short
+
+SPOT, R, T1, T2 = 54.27, 0.04, 24 / 365, 52 / 365
+PAST = [5.2, 16.4, -0.9, 8.0, 8.1, 3.7, -7.8, -17.7]
+
+
+@pytest.fixture
+def event():
+    return isolate_event(0.6825, T1, 0.542, T2)
+
+
+@pytest.fixture
+def condor():
+    def leg(qty, kind, k, bid, ask, iv):
+        return Leg(qty, kind, k, bid, ask, (bid + ask) / 2, False, iv, 500)
+    return Structure("Iron condor", IV_CRUSH, "Small move", [
+        leg(1, "P", 45.0, 0.60, 0.90, 0.698),
+        leg(-1, "P", 47.5, 1.10, 1.40, 0.691),
+        leg(-1, "C", 62.5, 1.25, 1.50, 0.712),
+        leg(1, "C", 65.0, 0.70, 0.95, 0.676),
+    ])
+
+
+def test_event_move(event):
+    assert event["method"] == "term structure"
+    assert event["base_vol"] == pytest.approx(0.382, abs=0.001)
+    assert event["event_sd"] == pytest.approx(0.145, abs=0.001)
+    assert event["implied_abs_move"] == pytest.approx(0.116, abs=0.001)
+    assert event["unisolated_move"] == pytest.approx(0.140, abs=0.001)
+
+
+def test_condor_prices(condor):
+    assert not has_naked_short(condor.legs)
+    assert condor.net("mid") == pytest.approx(-105, abs=0.01)
+    assert condor.net("natural") == pytest.approx(-50, abs=0.01)
+    max_loss, max_profit = condor.extremes("mid")
+    assert max_loss == pytest.approx(145, abs=0.01)
+    assert max_profit == pytest.approx(105, abs=0.01)
+    bes = condor.breakevens("mid")
+    assert bes == pytest.approx([46.45, 63.55], abs=0.005)
+    assert [(b / SPOT - 1) * 100 for b in bes] == pytest.approx([-14.4, 17.1], abs=0.05)
+
+
+def test_fill_between_mid_and_natural(condor):
+    # 50% of each half-spread: credit falls from 105 toward 50
+    assert -105 < condor.net("fill", 0.5) < -50
+    assert condor.net("fill", 0.5) == pytest.approx(-77.5, abs=0.01)
+
+
+def test_past_moves_at_expiry(condor):
+    pnl = condor.payoff_at_expiry(SPOT * (1 + np.array(PAST) / 100), "mid")
+    assert int((pnl > 0).sum()) == 7
+    assert pnl.mean() == pytest.approx(65, abs=1.0)
+
+
+@pytest.mark.parametrize("move, expected", [(0.0, 67), (-7.8, 48), (-17.7, -50)])
+def test_next_close_after_crush(condor, event, move, expected):
+    S = SPOT * (1 + move / 100)
+    pnl = pnl_next_close(condor, S, T1, T1 - 1 / 365, event["event_var"], R, basis="mid", commission=0.0)
+    assert float(pnl) == pytest.approx(expected, abs=1.5)
+
+
+def test_commissions_both_ways(condor, event):
+    a = pnl_next_close(condor, SPOT, T1, T1 - 1 / 365, event["event_var"], R, basis="mid", commission=0.0)
+    b = pnl_next_close(condor, SPOT, T1, T1 - 1 / 365, event["event_var"], R, basis="mid", commission=0.65)
+    assert float(a - b) == pytest.approx(0.65 * 4 * 2)
+
+
+def test_expiry_on_reaction_day_uses_intrinsic(condor, event):
+    v = value_after_crush(condor, np.array([SPOT]), T1, 0.0, event["event_var"], R)
+    assert float(v[0]) == pytest.approx(0.0)

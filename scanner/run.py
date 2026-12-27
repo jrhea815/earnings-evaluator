@@ -168,6 +168,25 @@ def log_paper(results, watch, provider, context, now, data_dir: Path, as_of, s, 
         log(f"    {n}")
 
 
+def mark_positions(provider, now, data_dir: Path, s, log) -> None:
+    """Re-price every open trade you took (data/positions.json) so the app's game plan updates."""
+    from core import positions as pz
+    store = pz.JsonFileStore(data_dir / "positions.json")
+    ps = store.load()
+    open_ = [p for p in ps if p.get("status") == pz.OPEN]
+    if not open_:
+        return
+    out = []
+    for p in ps:
+        if p.get("status") == pz.OPEN:
+            m = pz.mark(p, provider, now, s.fill_share, s.commission)
+            p = pz.add_mark(p, m)
+            log(f"  position {p['ticker']} {p['structure']}: {m.get('method')}"
+                + (f", P&L {m['pnl_total']:+,.0f}" if m.get("pnl_total") is not None else f" ({m.get('error', '')})"))
+        out.append(p)
+    store.save(out)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Earnings Evaluator scan")
     ap.add_argument("--start", help="first calendar day (YYYY-MM-DD); default today")
@@ -265,6 +284,7 @@ def main(argv=None) -> int:
             log(f"  scorecard: {len(sc) - before} new setups logged")
         scorecard.save(sc, sc_path)
         log_paper(results, watch, provider, context, now, data_dir, as_of, s, log)
+    mark_positions(provider, now, data_dir, s, log)
 
     # ---- summary
     for mode in MODES:

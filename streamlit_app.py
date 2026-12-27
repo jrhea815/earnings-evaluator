@@ -14,6 +14,7 @@ PAGES = {
         st.Page("app_pages/chain.py", title="Options Chain", icon=":material/table_chart:", url_path="chain"),
     ],
     "Context and tracking": [
+        st.Page("app_pages/trades.py", title="My Trades", icon=":material/work_history:", url_path="trades"),
         st.Page("app_pages/mood.py", title="Money vs. Mood", icon=":material/forum:", url_path="mood"),
         st.Page("app_pages/scorecard.py", title="Scorecard", icon=":material/fact_check:", url_path="scorecard"),
         st.Page("app_pages/settings_help.py", title="Settings & Help", icon=":material/tune:", url_path="settings"),

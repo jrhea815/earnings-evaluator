@@ -103,6 +103,11 @@ def _analyze(row, provider, s, as_of, now, res, work):
     work.update(prices=prices, hist=hist, eps=eps_hist)
     res["eps_history"] = _eps_rows(eps_hist, report_day)
     res["runup"] = runup(prices, as_of)
+    try:
+        from core.technicals import technicals
+        res["technicals"] = technicals(prices, as_of)
+    except Exception as exc:
+        res["technicals"] = {"status": f"failed: {type(exc).__name__}"}
 
     # ---------------- the upcoming report
     usual = usual_session(report_session(t) for t in past)

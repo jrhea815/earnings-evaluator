@@ -97,7 +97,7 @@ for tab, mode in zip(tabs[:2], ranking.MODES):
         st.html(funnel_html(rk["funnel"][mode]))
         cards = rk["cards"][mode][: s.max_cards]
         if cards:
-            st.html(cards_grid(cards))
+            st.html(cards_grid(cards, data.open_tickers()))
             st.caption("Open a name in Deep Dive:")
             deep_dive_buttons([c["ticker"] for c in cards], mode)
         else:

@@ -36,6 +36,14 @@ Personal research tool. It never places orders. "No good setups today" is a corr
 - Display-only unless the walk-forward test beats the baseline; even then it adds debit spreads only when the user
   turns `ml_directional` on. Features use only data available before each report.
 
+## Action plans and tracked trades
+- The action plan is rules applied to the model's numbers (price bands, exit rules, schedule, chart levels as
+  context). Never phrase it as advice. Always show the overnight-gap note: stops do not cap gap losses.
+- "Take a Trade" records a trade the user placed at their broker; the app never places orders.
+- Trades live behind `core.positions.PositionStore`. Today: `data/positions.json`, written by the app only when it
+  runs on the user's PC and re-marked by the scanner. The hosted app is read-only for trades. A cloud database
+  store is planned (user decision, Dec 2026); add it as another PositionStore, not by changing the pages.
+
 ## Hosting rules
 - The scan (`python -m scanner.run`) runs on the user's PC and writes `data/`. The web app only reads snapshots; it never scans on page load.
 - The scorecard log lives in committed `data/` and is written by the scanner only. Scans outside market hours are "indicative" and not logged.

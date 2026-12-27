@@ -152,6 +152,10 @@ with tabs[1]:
                 if curves:
                     charts.show(charts.payoff(curves, implied, t.get("replay_moves") or [], t.get("replay_pnl") or [],
                                                   t.get("breakevens_pct"), f"{t['structure']} P&L per contract"), key=f"payoff_{i}")
+            if t["mode"] in ("IV Crush", "Big Move", "Directional") and r.get("T1"):
+                from ui.plan_view import render_action_plan, take_trade_form
+                ap = render_action_plan(t, r, s, key=f"plan_{i}")
+                take_trade_form(t, r, s, ap, key=f"take_{i}")
 
 # ---------------------------------------------------------------- run-up and direction
 with tabs[2]:

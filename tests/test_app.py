@@ -10,7 +10,7 @@ from core import snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ["app_pages/setups.py", "app_pages/deep_dive.py", "app_pages/chain.py", "app_pages/mood.py",
-         "app_pages/scorecard.py", "app_pages/settings_help.py"]
+         "app_pages/scorecard.py", "app_pages/settings_help.py", "app_pages/trades.py"]
 
 
 def _snap_dir(tmp_path, kind):
@@ -79,3 +79,16 @@ def test_setups_shows_no_setups_message_when_gates_strict(tmp_path, monkeypatch)
     at.sidebar.slider[0].set_value(2.5).run()          # rich ratio 2.5: nothing should pass IV Crush
     assert not at.exception
     assert any("No good setups today" in h.proto.body for h in at.get("html"))
+
+
+def test_my_trades_with_positions(tmp_path, monkeypatch):
+    monkeypatch.chdir(ROOT)
+    from tests.test_trades import _pos
+    from core import positions as pz
+    d = _snap_dir(tmp_path, "partial")
+    p = pz.add_mark(_pos(), {"at": "2027-01-13T15:00:00-05:00", "method": "live quotes", "spot": 312.0,
+                             "pnl_total": 120.0, "value_fill": -250.0, "stale": False})
+    pz.JsonFileStore(d / "positions.json").save([p, pz.close_position(_pos(), -100.0, "2027-01-14T15:55:00-05:00", "x")])
+    at = _run("app_pages/trades.py", d)
+    assert not at.exception
+    assert any("Game plan" in h.proto.body for h in at.get("html"))

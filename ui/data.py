@@ -118,3 +118,32 @@ def refresh_ticker(ticker: str, snap: dict | None) -> tuple[bool, str]:
         return False, f"Live request failed: {res['error']}. Showing the snapshot instead."
     st.session_state.setdefault("live", {})[ticker] = {"res": snap_mod._restore(snap_mod.jsonable(res)), "at": now.isoformat()}
     return True, "Live data loaded."
+
+
+# ---------------------------------------------------------------- trades you took
+def positions_store():
+    from core.positions import JsonFileStore
+    return JsonFileStore(Path(st.session_state.get("_data_dir", DATA_DIR)) / "positions.json")
+
+
+def can_write() -> tuple[bool, str]:
+    """Writes are allowed when the app runs on your PC. Streamlit Community Cloud mounts repos under /mount/src and
+    its files do not persist, so the hosted app is read-only for trades."""
+    root = Path(__file__).resolve().parents[1]
+    if str(root).replace("\\", "/").startswith("/mount/src"):
+        return False, ("The hosted app can't save trades (its files reset). Take trades from the app on your PC; "
+                       "scan.bat pushes them here.")
+    d = Path(st.session_state.get("_data_dir", DATA_DIR))
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        probe = d / ".write_test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+    except OSError:
+        return False, "The data folder is not writable here."
+    return True, ""
+
+
+def open_tickers() -> set[str]:
+    from core.positions import OPEN
+    return {p["ticker"] for p in positions_store().load() if p.get("status") == OPEN}

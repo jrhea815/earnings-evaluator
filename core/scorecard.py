@@ -157,11 +157,26 @@ def settle(df: pd.DataFrame, provider, now, commission: float = COMMISSION_DEFAU
     return df, notes
 
 
+def wilson(k: int, n: int, z: float = 1.645) -> tuple[float, float]:
+    """90% Wilson interval for a hit rate of k out of n."""
+    if n == 0:
+        return float("nan"), float("nan")
+    p = k / n
+    den = 1 + z * z / n
+    mid = (p + z * z / (2 * n)) / den
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / den
+    return max(0.0, mid - half), min(1.0, mid + half)
+
+
 def summary(df: pd.DataFrame, by: str) -> pd.DataFrame:
-    """Hit rate and average result by a column, with sample sizes, for settled rows."""
+    """Hit rate (with a 90% interval), average result and average predicted EV by a column, for settled rows."""
     done = df[df["status"] == "settled"].copy()
     if done.empty:
-        return pd.DataFrame(columns=[by, "n", "hit_rate", "avg_result"])
+        return pd.DataFrame(columns=[by, "n", "hit_rate", "hit_lo", "hit_hi", "avg_result", "avg_ev"])
     done["win"] = done["result"].astype(float) > 0
-    g = done.groupby(by).agg(n=("result", "size"), hit_rate=("win", "mean"), avg_result=("result", "mean"))
-    return g.reset_index().sort_values("n", ascending=False)
+    g = done.groupby(by).agg(n=("result", "size"), wins=("win", "sum"), avg_result=("result", "mean"),
+                             avg_ev=("ev_fill", "mean")).reset_index()
+    g["hit_rate"] = g["wins"] / g["n"]
+    ci = [wilson(int(w), int(n)) for w, n in zip(g["wins"], g["n"])]
+    g["hit_lo"], g["hit_hi"] = [c[0] for c in ci], [c[1] for c in ci]
+    return g[[by, "n", "hit_rate", "hit_lo", "hit_hi", "avg_result", "avg_ev"]].sort_values("n", ascending=False)

@@ -90,7 +90,7 @@ def test_scorecard_log_and_settle(result):
 
 def test_scanner_cli_offline(tmp_path, monkeypatch, capsys):
     import scanner.run as run
-    monkeypatch.setattr(run, "get_provider", lambda: MockData())
+    monkeypatch.setattr(run, "get_provider", lambda *a, **k: MockData())
     monkeypatch.setattr(run.tc, "today_et", lambda: AS_OF)
     rc = run.main(["--tickers", "MOCK", "--data-dir", str(tmp_path), "--no-log"])
     assert rc == 0

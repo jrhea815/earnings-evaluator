@@ -74,6 +74,16 @@ def tickers_calendar(tickers: list[str], provider, log) -> tuple[list[dict], lis
     return rows, problems
 
 
+def local_secrets() -> dict:
+    """The same .streamlit/secrets.toml the app uses, so a Tradier token set there also reaches the scanner."""
+    import tomllib
+    p = Path(__file__).resolve().parents[1] / ".streamlit" / "secrets.toml"
+    try:
+        return tomllib.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+
+
 def ticker_fundamentals(provider, ticker: str, res: dict) -> dict:
     """Estimates, earnings history and P/E vs sector peers (data/peers.csv). Failures are recorded, not raised."""
     from core import fundamentals as fu
@@ -210,7 +220,7 @@ def main(argv=None) -> int:
     is_open = tc.market_open(now)
     indicative = not is_open
     as_of = tc.today_et()
-    provider = get_provider()
+    provider = get_provider(local_secrets())
     log(f"Earnings Evaluator scan  {now:%Y-%m-%d %H:%M} ET  market {'OPEN' if is_open else 'CLOSED (indicative)'}  "
         f"source {provider.name}")
 

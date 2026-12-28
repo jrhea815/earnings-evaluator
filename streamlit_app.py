@@ -1,7 +1,14 @@
 """Earnings Evaluator: entry point. Display only; all logic lives in core/ and scanner/."""
+import sys
+
 import streamlit as st
 
-from ui.theme import footer, inject_css
+sys.modules.pop("ui.code_reload", None)       # always the newest copy, so the check itself is never stale
+from ui import code_reload  # noqa: E402
+
+code_reload.refresh()                           # after a push: reload changed core/ui/... modules, no reboot needed
+
+from ui.theme import footer, inject_css  # noqa: E402
 
 st.set_page_config(page_title="Earnings Evaluator", page_icon=":material/insights:", layout="wide",
                    initial_sidebar_state="auto")
@@ -22,5 +29,8 @@ PAGES = {
     ],
 }
 page = st.navigation(PAGES)
-page.run()
-footer()
+try:
+    page.run()
+    footer()
+finally:
+    code_reload.stamp()                         # stamp modules in the run that imported them

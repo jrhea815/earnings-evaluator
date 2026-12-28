@@ -30,7 +30,7 @@ This file follows the simple-version spec (branch `simplify`, Dec 2026), which r
 - 7 models by MLE, AICc weights, 20,000 sims from a fixed seed; this quarter's own scale only if AICc prefers it.
 - Value every simulated move at the reaction close after the IV crush. Fills: mid worsened by 50% of each leg's
   half-spread entering AND exiting (exit spreads = entry spreads in dollars). $0.65 per contract per leg each way.
-- Gate EV > 0. 200 resamples of past moves; an EV range that includes zero = "Thin edge", ranked below every card
+- Gate EV > 0. 200 resamples of past moves; an EV range that includes zero or sits below it (bottom <= 0) = "Thin edge", ranked below every card
   without it. Then EV / max loss. Max 5 cards, best first, one per ticker.
 - Structures: iron condor (2+ wing widths) when implied/expected > 1.2; long straddle/strangle when < 0.8; call debit
   spread when P(up) >= 60%; put debit spread when <= 40%. Never a naked short option.

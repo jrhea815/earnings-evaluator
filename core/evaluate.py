@@ -128,11 +128,14 @@ def evaluate(st: Structure, spot: float, sims_pct, T1: float, time_left: float, 
     past = np.asarray(past_moves_pct, dtype=float)
     if len(past) >= 2:
         rng = np.random.default_rng(cfg.seed)
-        past_pnl = pnl_next_close(st, prices_from_moves(spot, past), T1, time_left, event_var, r, q, "fill", fs,
-                                  comm, fv)
+        # the same drift to the report as the EV: each past move is paired with k drift draws, then averaged
+        k = 64 if pre_sd > 0 else 1
+        grid = prices_from_moves(spot, past)[:, None] * pre_event_factors(k, pre_sd, cfg.seed)[None, :]
+        past_pnl = pnl_next_close(st, grid.ravel(), T1, time_left, event_var, r, q, "fill", fs, comm, fv)
+        past_pnl = past_pnl.reshape(len(past), k).mean(axis=1)
         evs = np.array([past_pnl[rng.integers(0, len(past), len(past))].mean() for _ in range(cfg.n_boot)])
         lo, hi = np.percentile(evs, [5, 95])
-        out.update(ev_lo=float(lo), ev_hi=float(hi), thin_edge=bool(lo <= 0 <= hi),
+        out.update(ev_lo=float(lo), ev_hi=float(hi), thin_edge=bool(lo <= 0),
                    past_ev=float(past_pnl.mean()))
     else:
         out.update(ev_lo=float("nan"), ev_hi=float("nan"), thin_edge=True, past_ev=float("nan"))

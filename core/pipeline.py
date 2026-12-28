@@ -89,6 +89,8 @@ def _run(row, provider, cfg, as_of, now, res):
         ydate = None
         res["problems"].append(str(e))
     rep = reconcile_report(report_day, row.get("when", "unknown"), ydate, usual)
+    # enter by 15 minutes before the last close before the news (3:45 PM on a normal day), like every exit time
+    rep["enter_by"] = rep["enter_by"] - pd.Timedelta(minutes=cfg.exit_before_close_min)
     res["report"] = {"date": str(rep["report_date"].date()), "session": rep["assumed_session"],
                      "reaction_date": str(rep["reaction_date"].date()), "enter_by": rep["enter_by"].isoformat(),
                      "flags": rep["flags"]}

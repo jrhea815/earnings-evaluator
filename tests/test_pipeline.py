@@ -94,3 +94,8 @@ def test_split_moves_passed_cards_to_in_play_between_scans():
             "in_play": []}
     live, play = inplay.split(snap, pd.Timestamp("2026-11-13 09:00", tz=tc.ET))
     assert [c["ticker"] for c in live] == ["B"] and [c["ticker"] for c in play] == ["A"]
+
+
+def test_enter_by_is_3_45_pm():
+    c = run(event_vol=0.6)["card"]
+    assert pd.Timestamp(c["enter_by"]) == pd.Timestamp("2026-11-12 15:45", tz=tc.ET)

@@ -1,6 +1,6 @@
 @echo off
-rem Earnings Evaluator: run a full scan, then commit and push data\ only.
-rem Schedule with Windows Task Scheduler on weekdays (see README).
+rem Earnings Evaluator: run a scan, then commit and push data\ only.
+rem Schedule with Windows Task Scheduler on weekdays at 10:30 AM and 3:00 PM ET (see README).
 setlocal
 cd /d "%~dp0"
 
@@ -10,12 +10,6 @@ if errorlevel 1 (
   echo Scan failed, nothing committed. See scan.log >> scan.log
   exit /b 1
 )
-
-rem retrain the direction model once a week (skips quickly when the saved model is newer)
-".venv\Scripts\python.exe" -W ignore -m scanner.train_direction --if-older-than 7 >> scan.log 2>&1
-
-rem refresh the sector P/E peer table once a week
-".venv\Scripts\python.exe" -W ignore -m scanner.peers --if-older-than 7 >> scan.log 2>&1
 
 git add data
 git diff --cached --quiet -- data && (

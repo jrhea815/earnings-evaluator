@@ -104,3 +104,16 @@ def test_good_at_mid_loses_after_fills(condor, event):
     assert float(fill) == pytest.approx(-39, abs=2)
     out = evaluate(condor, SPOT, np.array(PAST * 100), T1, tl, event["event_var"], R, Config(), past_moves_pct=PAST)
     assert out["past_ev"] == pytest.approx(-39, abs=2) and out["ev_fill"] < 0 < out["ev_mid"]
+
+
+def test_ev_range_uses_the_same_drift_as_ev(condor, event):
+    from config import Config
+    from core.evaluate import evaluate
+    tl = T1 - 1 / 365
+    sims = np.array(PAST * 2500)
+    flat = evaluate(condor, SPOT, sims, T1, tl, event["event_var"], R, Config(), past_moves_pct=PAST)
+    drift = evaluate(condor, SPOT, sims, T1, tl, event["event_var"], R, Config(), past_moves_pct=PAST, pre_sd=0.08)
+    # with no drift the past-move EV is the sims' EV; with drift both move together, and EV stays inside its range
+    assert flat["past_ev"] == pytest.approx(flat["ev_fill"], abs=0.5)
+    assert drift["ev_lo"] <= drift["ev_fill"] <= drift["ev_hi"]
+    assert drift["past_ev"] == pytest.approx(drift["ev_fill"], abs=4)

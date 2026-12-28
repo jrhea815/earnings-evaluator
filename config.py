@@ -76,18 +76,22 @@ class Config:
 
     # ---- page ----
     max_cards: int = 5
+    scan_times: tuple = ("10:30", "15:00")   # scheduled scans, ET, on trading days (scan.bat + Task Scheduler)
+    scan_minutes: int = 20                   # a scheduled scan counts as due this long after it starts
 
     def to_dict(self) -> dict:
         d = asdict(self)
         d["wing_mults"] = list(self.wing_mults)
+        d["scan_times"] = list(self.scan_times)
         return d
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "Config":
         names = {f.name for f in fields(cls)}
         kw = {k: v for k, v in (d or {}).items() if k in names}
-        if "wing_mults" in kw:
-            kw["wing_mults"] = tuple(kw["wing_mults"])
+        for k in ("wing_mults", "scan_times"):
+            if k in kw:
+                kw[k] = tuple(kw[k])
         return cls(**kw)
 
 

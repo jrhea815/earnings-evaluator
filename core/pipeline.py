@@ -234,8 +234,21 @@ def _run(row, provider, cfg, as_of, now, res):
         "expected_pct": m["expected_abs"], "p_up": m["p_up"], "ratio": ratio, "n_moves": len(hist),
         "why": f"Options price a {implied * 100:.1f}% move; the model expects {m['expected_abs']:.1f}%.",
         "chart_text": cc["text"], "wide_spreads": bool(wide), "plan": _plan_json(plan),
-        "chart_levels": res["chart"], "pre_sd": pre_sd,
+        "chart_levels": res["chart"], "pre_sd": pre_sd, "chart_series": chartmod.series(prices, as_of),
+        "targets": [list(z) for z in plan["take_profit"]["zones"]], "stops": _stops(plan, cc),
     }
+
+
+def _stops(plan: dict, cc: dict) -> list[dict]:
+    """Stock prices that end the trade early, for the chart: the bounce stop, or the condor's hard levels."""
+    out = []
+    h = plan["hold"]
+    if h.get("allowed") and h.get("stop") is not None:
+        out.append({"price": h["stop"], "label": "Bounce stop"})
+    for k, lab in (("support", "Out below"), ("resistance", "Out above")):
+        if cc.get(k):
+            out.append({"price": cc[k]["price"], "label": lab})
+    return out
 
 
 def _chart_summary(ch: dict) -> dict:

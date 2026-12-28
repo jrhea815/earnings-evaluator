@@ -1,0 +1,97 @@
+"""The page loads with no snapshot, a stale one, and a normal one (cards, In play, skipped list)."""
+import copy
+import subprocess
+import sys
+
+import pandas as pd
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from core import snapshot
+from core import trading_calendar as tc
+from tests.mock_provider import AS_OF, REPORT, MockData
+
+ROOT = snapshot.Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def mock_card():
+    from config import Config
+    from core.pipeline import analyze_ticker
+    row = {"ticker": "MOCK", "company": "Mock Inc", "report_date": REPORT, "when": "after close", "market_cap": 1e10}
+    c = analyze_ticker(row, MockData(event_vol=0.6), Config(), as_of=AS_OF,
+                       now=pd.Timestamp("2026-11-10 10:30", tz=tc.ET))["card"]
+    assert c is not None
+    return c
+
+
+def shift(card, enter_in, last_in, ticker=None):
+    c = copy.deepcopy(card)
+    now = pd.Timestamp.now(tz=tc.ET)
+    c["enter_by"] = (now + enter_in).isoformat()
+    c["plan"]["last_exit"] = (now + last_in).isoformat()
+    if ticker:
+        c["ticker"] = ticker
+    return c
+
+
+def write(tmp_path, created, cards=(), in_play=(), indicative=False, problems=()):
+    snap = {"meta": {"created": created.isoformat(), "market_open": not indicative, "indicative": indicative,
+                     "n_scanned": 7, "n_trades": len(cards), "problems": list(problems)},
+            "cards": list(cards), "in_play": list(in_play),
+            "skipped": [{"ticker": "ZZZ", "rule": "liquidity", "why": "ATM spread 40% of mid"}],
+            "funnel": [{"rule": "liquidity", "removed": 1, "left": 0}]}
+    snapshot.write(snap, created, tmp_path)
+
+
+def app(tmp_path, monkeypatch):
+    monkeypatch.setattr(snapshot, "DATA_DIR", tmp_path)
+    at = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30)
+    at.run()
+    assert not at.exception, at.exception
+    return at
+
+
+def text(at) -> str:
+    parts = [m.value for m in at.markdown] + [c.value for c in at.caption] + [e.value for e in at.info] + \
+            [e.value for e in at.error] + [e.value for e in at.warning]
+    return "\n".join(str(p) for p in parts)
+
+
+def test_empty_snapshot(tmp_path, monkeypatch):
+    at = app(tmp_path, monkeypatch)
+    assert "No snapshot yet" in text(at) and "not financial advice" in text(at)
+
+
+def test_stale_snapshot(tmp_path, monkeypatch):
+    write(tmp_path, pd.Timestamp.now(tz=tc.ET) - pd.Timedelta(days=6))
+    at = app(tmp_path, monkeypatch)
+    t = text(at)
+    assert "Stale: don't trade from this" in t and "No trades today" in t
+
+
+def test_normal_snapshot_with_cards_in_play_and_skipped(tmp_path, monkeypatch, mock_card):
+    now = pd.Timestamp.now(tz=tc.ET)
+    live = shift(mock_card, pd.Timedelta(days=1), pd.Timedelta(days=2))
+    held = shift(mock_card, -pd.Timedelta(hours=1), pd.Timedelta(days=1), ticker="HELD")
+    held["frozen_at"] = (now - pd.Timedelta(hours=2)).isoformat()
+    write(tmp_path, now, cards=[live], in_play=[held], indicative=True, problems=["Nasdaq calendar failed"])
+    at = app(tmp_path, monkeypatch)
+    t = text(at)
+    assert "7 reports scanned, 1 trade" in t and "Stale" not in t and "Indicative" in t
+    assert "1 · MOCK" in t and "EXIT PLAN" in t and "Take profit" in t and "Final exit" in t
+    assert "In play" in [s.value for s in at.subheader] and "HELD" in t and "frozen at" in t
+    assert "Options don't trade overnight" in t and "Data problems: Nasdaq calendar failed" in t
+    assert any("Why other names were skipped (1)" in e.label for e in at.expander) and "ZZZ" in t
+    assert len(at.button) == 2                                           # a Chart button per card
+    at.button[0].click().run()
+    assert not at.exception
+
+
+def test_chart_figure_has_labeled_lines(mock_card):
+    from ui.chartfig import figure
+    fig = figure(mock_card)
+    names = {tr.name for tr in fig.data}
+    assert {"50-day SMA", "200-day SMA"} <= names
+    notes = [a.text for a in fig.layout.annotations]
+    assert any(n.startswith("Breakeven") for n in notes) and any(n.startswith("Target") for n in notes)

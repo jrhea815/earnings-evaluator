@@ -1,6 +1,4 @@
-[theme]
-primaryColor = "#6d4ae8"
-font = "sans serif"
+# no [theme] section: a custom theme forces light; without it the page follows the device (light or dark)
 
 [client]
 toolbarMode = "minimal"

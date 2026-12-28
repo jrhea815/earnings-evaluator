@@ -221,3 +221,16 @@ def check(name: str, spot: float, breakevens: list[float], legs: list, ch: dict,
         return {"ok": True, "text": f"{head} Clear path to breakeven {sides}.", "reason": ""}
 
     return {"ok": False, "text": head, "reason": f"no chart rule for {name}"}
+
+
+def series(prices: pd.DataFrame, as_of=None, n: int = 126) -> dict:
+    """The last n daily bars (about 6 months) with the 20/50/100/200 SMAs, for the card's chart. JSON-friendly."""
+    p = prices if as_of is None else prices[prices.index <= pd.Timestamp(as_of)]
+    p = p.dropna(subset=["Close"])
+    c = p["Close"]
+    smas = {n_: c.rolling(n_).mean() for n_ in SMA_NS}
+    q = p.iloc[-n:]
+    rnd = lambda s: [None if pd.isna(v) else round(float(v), 4) for v in s]
+    return {"date": [str(d.date()) for d in q.index], "open": rnd(q["Open"]), "high": rnd(q["High"]),
+            "low": rnd(q["Low"]), "close": rnd(q["Close"]),
+            **{f"sma{n_}": rnd(smas[n_].loc[q.index]) for n_ in SMA_NS}}

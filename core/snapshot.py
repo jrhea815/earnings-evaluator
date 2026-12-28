@@ -5,12 +5,13 @@ import datetime as dt
 import gzip
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+DATA_DIR = Path(os.environ.get("EE_DATA_DIR") or Path(__file__).resolve().parents[1] / "data")   # env: tests
 SNAP_DIR = DATA_DIR / "snapshots"
 LATEST = DATA_DIR / "latest.json"
 KEEP = 15

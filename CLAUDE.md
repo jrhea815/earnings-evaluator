@@ -1,63 +1,69 @@
-# Earnings Evaluator: rules for future sessions
+# Earnings Evaluator (simple version): rules for future sessions
 
-Personal research tool. It never places orders. "No good setups today" is a correct result: never loosen filters to fill a table.
+Personal research tool. One page: the best-value options trades for upcoming earnings, each with an exit plan.
+It never places orders. "No trades today" is a correct result: never loosen a rule to fill the page.
+This file follows the simple-version spec (branch `simplify`, Dec 2026), which replaced the earlier multi-page app.
 
 ## Code layout
-- `core/`, `providers/`, `scanner/`: plain Python, **no Streamlit imports**. All logic lives here and is tested.
-- `app_pages/`, `ui/`, `streamlit_app.py`: display only.
+- `config.py`: every threshold. `core/`, `providers/`, `scanner/`: plain Python, **no Streamlit imports**, all tested.
+- `streamlit_app.py` and `ui/`: display only. One page: no sidebar, tabs or extra pages.
 - Run tests with `.venv\Scripts\python -m pytest`. Tests never touch the network (blocked in `tests/conftest.py`).
+  Made-up data lives in `tests/` only.
+
+## A trade appears only if both rules pass
+1. **Positive EV** after realistic fills and commissions, in and out.
+2. **The chart supports that specific trade.** The chart only passes or fails; it never changes EV or probabilities.
 
 ## Data rules
-- Never invent market data. Mock data lives in `tests/` only. If a source fails, the app says so.
-- IV is always computed from the bid/ask mid with Black-Scholes; Yahoo's IV field is not used for pricing.
-- Missing bid or ask = stale: show the contract, mark it stale, never rank a trade that uses it.
-- Unknown past report times: use the ticker's usual session, else the session with higher volume vs its 20-day average. Never take the bigger of the two moves. Record the method.
-- Trading days and reaction sessions come from the NYSE exchange calendar (holidays, early closes).
+- Never invent market data. If a source fails, the page says so.
+- IV from bid/ask mids with Black-Scholes; Yahoo's IV field is not used. Every leg needs a live bid and ask, never a
+  last-trade price.
+- Past reaction = last close before the news to the close of the first session after it, 8 years back. Unknown
+  report times: the ticker's usual session, else the candidate session with higher volume vs its 20-day average.
+  Never the larger move.
+- Skip a ticker with fewer than 8 past moves, or whose upcoming report date or session is unconfirmed or disputed.
+- NYSE calendar for holidays and half days; on a half day every exit-plan clock time moves earlier to fit.
 
-## Math rules
-- Implied earnings move is isolated from base volatility (term structure -> realized vol -> straddle/price fallback), and the method is always shown next to the raw straddle move.
-- Expected move: 7 models by MLE, ranked by AICc (AIC/BIC selectable), weight-blended, 20,000 sims from a fixed seed. Under 8 past moves: no model, "not enough history".
-- Trades are valued at the reaction close after the IV crush. Rank on EV at the assumed fill (not mid), divided by max loss. Commissions both ways.
-- Defined risk only: never a naked short option.
-- Gates, not a composite score. Show how many names each gate removed.
+## Math rules (`core/event_vol.py`, `core/models.py`, `core/evaluate.py`)
+- Implied move from T1/T2 term structure; fallback base = 60-day realized vol excluding past reactions; else skip
+  (no straddle/price fallback).
+- 7 models by MLE, AICc weights, 20,000 sims from a fixed seed; this quarter's own scale only if AICc prefers it.
+- Value every simulated move at the reaction close after the IV crush. Fills: mid worsened by 50% of each leg's
+  half-spread entering AND exiting (exit spreads = entry spreads in dollars). $0.65 per contract per leg each way.
+- Gate EV > 0. 200 resamples of past moves; an EV range that includes zero = "Thin edge", ranked below every card
+  without it. Then EV / max loss. Max 5 cards, best first, one per ticker.
+- Structures: iron condor (2+ wing widths) when implied/expected > 1.2; long straddle/strangle when < 0.8; call debit
+  spread when P(up) >= 60%; put debit spread when <= 40%. Never a naked short option.
+- Liquidity: ATM spread <= 25% of mid and OI >= 100. Above 10%: "Wide spreads: use a limit order".
+- The scan may enter days before the report, so EV also carries the ordinary drift until the last close before the
+  news (`pre_sd`), and the post-crush time left is measured from the reaction date to expiry.
 
-## Short-straddle screener (Gallardo Loya, SSRN 6522038)
-- Scored as in the paper (eight t-1 features, quintiles), but the suggested trade is always the defined-risk iron
-  butterfly. Never a naked short straddle (user decision, Dec 2026).
-- No historical option prices exist here, so the ranking is a transparent heuristic labeled "paper heuristic, not
-  fitted", weights and directions editable in Settings. It lives in its own tab and never changes the main ranking.
-- Live late-session scans log the features and real straddle quotes at t-1 and t+1 for every eligible name
-  (`data/straddle_log.csv`, `data/iv_history.csv`). A fitted model may replace the heuristic only once that log is
-  large enough and passes a walk-forward test.
+## Chart rules (`core/chart.py`)
+- Trend up: close > 50 SMA > 200 SMA and the 50 SMA above its value 20 sessions ago; down mirrors; else sideways.
+- Levels: 50/100/200 SMAs and 12-month swing highs/lows (5 bars either side), grouped within 0.5 ATR(14).
+- Hard: the 200 SMA; a 50/100 SMA tested 2+ times in 6 months; a swing group with 3+ touches; two different kinds of
+  level within 0.5 ATR. Breakevens for chart checks are at the reaction close after the crush.
 
-## Before & After Earnings (Gao-Xing-Zhang 2018; Chung-Louis 2017)
-- Built from abstracts only (full texts paywalled). Pre-earnings long ATM straddle: buy at the close 3 sessions before
-  the report, sell at the last close before the news; never held through the report. HV-IV with a BEFORE/AFTER tag
-  is shown as a tag, with the conflicting evidence next to it, never as a signal.
-- Labeled "paper heuristic, not fitted"; own page; never changes the main ranking. A post-earnings rich-vol idea is
-  shown only as a defined-risk structure.
-- A light pass in the scanner (`core/timing.py`, no model fits). Live 3 PM scans log real straddle quotes at entry and
-  exit (`data/pre_straddle_log.csv`); a fitted rule may replace the heuristic only after that log passes a
-  walk-forward test.
+## Exit plans (`core/exitplan.py`)
+- Every card gets a complete plan before entry with real dates, ET times, option and stock prices, from the same
+  pricing model and chart levels. Rules applied to numbers, never advice, never vague.
+- Take profit: condor 50% of credit, debit spread 60% of max profit, straddle/strangle 50% of debit, capped at 80% of
+  the best reaction-close P&L within the 5th-95th percentile of sims. Placed 9:45, check 11:00, out 3:45 PM.
+- "No movement" (under half the implied move at 11:00): get out of debit spreads and straddles; take the win on condors.
+- Bounce holds (debit spreads only) need all four: hard level named and inside the 5-95% band; two 30-min closes
+  confirming; gain >= 1.5x loss at the next close; a full session before expiration day. Otherwise "Don't hold this
+  one" with the reason. Condors are held only while a hard level stands, within the reaction day.
+- Every card: the overnight-gap line. When a hold is allowed: "EV assumes the reaction-day exit...".
 
-## Direction model
-- UP / DOWN / FLAT (inside +/-0.5x the stock's own average past move), gradient-boosted trees on historical stock
-  reactions, walk-forward tested against class frequencies (`python -m scanner.train_direction`).
-- Display-only unless the walk-forward test beats the baseline; even then it adds debit spreads only when the user
-  turns `ml_directional` on. Features use only data available before each report.
+## In play
+- Once a card's enter-by passes, it is frozen as the last scan before that showed it and kept until its last exit
+  (`core/inplay.py`). Never recalculated or dropped early.
 
-## Action plans
-- The action plan is rules applied to the model's numbers (price bands, exit rules, schedule, chart levels as
-  context). Never phrase it as advice. Always show the overnight-gap note: stops do not cap gap losses.
-- No trade tracker: it was removed so nothing depends on the user's PC (user decision, Dec 2026).
-
-## Hosting rules
-- Nothing has to run on the user's PC. The scan runs when the user presses **Run scan now** in the app (a background
-  `python -m scanner.run`), never on page load. A PC (`scan.bat`) still works for anyone who wants scheduled scans.
-- On Streamlit Cloud the button's scan writes to a scratch folder, not the repo checkout, then commits its `data/`
-  files to GitHub in one commit (`scanner/publish.py`, `GITHUB_TOKEN` + `GITHUB_REPO` secrets). Without those
-  secrets the results last only until the app restarts, and the app says so.
-- The scorecard and logs live in committed `data/` and are written by the scanner only. Scans outside market hours
-  are "indicative" and not logged.
-- Secrets (`TRADIER_TOKEN`, `GITHUB_TOKEN`, Reddit keys) live in `.streamlit/secrets.toml` or Cloud secrets, never in
-  the repo or in chat.
+## Data and hosting
+- `python -m scanner.run` scans the next 5 trading days (max 42 in `config.py`) and writes a timestamped snapshot to
+  `data/`. The page only reads snapshots (Yahoo often blocks Streamlit Cloud).
+- `scan.bat` runs the scan and commits and pushes `data/` only; Task Scheduler weekdays 10:30 AM and 3:00 PM ET.
+- A snapshot older than the last scheduled scan shows "Stale: don't trade from this". Scans outside market hours
+  are "Indicative" and not logged. Shown trades, quotes and exit plans are appended to `data/picks.csv`.
+- Throttle, retry with backoff; one bad ticker never stops a scan.
+- Secrets (`TRADIER_TOKEN`) live in `.streamlit/secrets.toml` or Cloud secrets, never in the repo or in chat.

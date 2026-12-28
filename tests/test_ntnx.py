@@ -75,3 +75,32 @@ def test_commissions_both_ways(condor, event):
 def test_expiry_on_reaction_day_uses_intrinsic(condor, event):
     v = value_after_crush(condor, np.array([SPOT]), T1, 0.0, event["event_var"], R)
     assert float(v[0]) == pytest.approx(0.0)
+
+
+# ---- the simple-version spec: 50% fills when entering AND exiting, commissions both ways
+@pytest.mark.parametrize("move, mid, fill", [(0.0, 62, 7), (-7.8, 43, -12), (-17.7, -55, -111)])
+def test_fills_both_ways(condor, event, move, mid, fill):
+    S = SPOT * (1 + move / 100)
+    tl = T1 - 1 / 365
+    at_mid = pnl_next_close(condor, S, T1, tl, event["event_var"], R, basis="mid", commission=0.65)
+    at_fill = pnl_next_close(condor, S, T1, tl, event["event_var"], R, basis="fill", fill_share=0.5, commission=0.65)
+    assert float(at_mid) == pytest.approx(mid, abs=1.5)
+    assert float(at_fill) == pytest.approx(fill, abs=1.5)
+
+
+def test_good_at_mid_loses_after_fills(condor, event):
+    from config import Config
+    from core.evaluate import evaluate, prices_from_moves
+    tl = T1 - 1 / 365
+    S = prices_from_moves(SPOT, PAST)
+    assert condor.net("fill", 0.5) == pytest.approx(-77.5, abs=0.01)
+    best = pnl_next_close(condor, np.linspace(40, 70, 3001), T1, tl, event["event_var"], R, basis="fill",
+                          fill_share=0.5, commission=0.65).max()
+    assert float(best) == pytest.approx(8, abs=1.5)
+    mid = pnl_next_close(condor, S, T1, tl, event["event_var"], R, basis="mid", commission=0.65).mean()
+    fill = pnl_next_close(condor, S, T1, tl, event["event_var"], R, basis="fill", fill_share=0.5,
+                          commission=0.65).mean()
+    assert float(mid) == pytest.approx(16, abs=2)
+    assert float(fill) == pytest.approx(-39, abs=2)
+    out = evaluate(condor, SPOT, np.array(PAST * 100), T1, tl, event["event_var"], R, Config(), past_moves_pct=PAST)
+    assert out["past_ev"] == pytest.approx(-39, abs=2) and out["ev_fill"] < 0 < out["ev_mid"]

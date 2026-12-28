@@ -1,66 +1,58 @@
 # Earnings Evaluator
 
-A personal research tool that shows, within a minute of opening, which upcoming earnings reports offer an options
-trade:
+One page that shows the best-value options trades for upcoming earnings reports, each with a plan for getting out.
+A trade appears only if **both** are true:
 
-- **IV Crush**: options price in a bigger move than the stock usually makes. Sell premium, always with defined risk.
-- **Big Move**: options price in a smaller move than usual. Buy premium.
+1. It has positive expected value after realistic fills (50% of the spread, entering and exiting) and commissions.
+2. The daily chart supports that specific trade.
 
-It never places orders. "No good setups today" is a correct result; the filters are never loosened to fill a page.
-Research tool, not financial advice.
+It's a personal research tool. It never places orders, and "No trades today" is a correct result: the rules are
+never loosened to fill the page. Research tool, not financial advice.
 
 ## How it fits together
 
 ```
-Streamlit Community Cloud                                        GitHub (private repo)
-"Run scan now" -> python -m scanner.run (background) --commit-->  data/ snapshots, scorecard, logs
-streamlit_app.py  <---------------------- reads the newest snapshot ----------------------
+your PC (Task Scheduler, weekdays 10:30 AM and 3:00 PM ET)
+  scan.bat -> python -m scanner.run -> data/snapshots/*.json.gz, data/latest.json, data/picks.csv
+           -> git commit data/ && git push
+GitHub (private repo) -> Streamlit Community Cloud redeploys -> the page reads the newest snapshot
 ```
 
-- Nothing has to run on your PC. Press **Run scan now** on Today's Setups: the scanner pulls quotes, does all the
-  math and writes a snapshot (about 3 minutes, plus about 5 with the Before & After Earnings pass). You can leave
-  the page while it runs. The app never scans on page load.
-- Files the hosted app writes vanish when it restarts, so the scan commits its `data/` files to GitHub. That needs
-  the `GITHUB_TOKEN` and `GITHUB_REPO` secrets (below). Without them the scan still works, but its results last
-  only until the app restarts and the scorecard never builds up.
-- Optional: `scan.bat` on a PC with Task Scheduler does the same on a timetable and pushes `data/` with git.
+The page never fetches market data: Yahoo often blocks requests from Streamlit Cloud, so all scanning happens on
+your PC. If the newest snapshot is older than the last scheduled scan, the page shows **"Stale: don't trade from
+this"**. Scans outside market hours are labeled **Indicative** and nothing from them is logged.
 
 ## Run it locally
 
 ```powershell
-cd C:\path\to\earnings-evaluator
-uv venv .venv --python 3.12      # or: python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt
-.venv\Scripts\python -m scanner.run            # scan the next 3 trading days of reports
+uv venv .venv --python 3.12
+uv pip install -r requirements-dev.txt --python .venv\Scripts\python.exe
+.venv\Scripts\python -m pytest
+.venv\Scripts\python -m scanner.run
 .venv\Scripts\python -m streamlit run streamlit_app.py
 ```
 
-Each calendar scan also runs a light before/after-earnings pass (reports 3 to 18 sessions ahead, and names that
-reported in the last 15 sessions) for the Before & After Earnings page. It adds a few minutes; skip it with
-`--no-timing` or turn it off in Settings.
-
-Useful scanner options: `--start 2027-01-12 --days 4` (look ahead), `--tickers JPM,DAL` (specific names),
-`--max 50`, `--no-log`. Tests: `.venv\Scripts\python -m pytest` (no network).
-
-One-off builds (also refreshed weekly by `scan.bat`):
+Scanner options:
 
 ```powershell
-.venv\Scripts\python -m scanner.train_direction   # direction model + walk-forward test (30-60 min first time)
-.venv\Scripts\python -m scanner.peers             # sector P/E peer table (5-10 min)
+.venv\Scripts\python -m scanner.run --days 10 --max 100   # 10 trading days of reports (max 42), 100 names
+.venv\Scripts\python -m scanner.run --start 2027-01-12    # a later window (indicative)
+.venv\Scripts\python -m scanner.run --tickers NKE,FDX     # specific names
 ```
 
-## Optional: scheduled scans on a PC (Windows Task Scheduler)
+The scan prints every card as text and how many names each rule removed. Thresholds live in `config.py`.
 
-Scan on weekdays mid-morning and again in the last hour of trading. The 3:00 PM run matters most: only live scans
-at or after 2:30 PM ET log straddle quotes for the paper screener, and the scorecard settles on reaction-day quotes.
-Times below are **US Eastern**; if your PC uses another time zone, convert them (for example 7:30 AM and 12:00 PM
-Pacific). Scans outside market hours still run but are labeled indicative and never logged.
+## Scheduled scans (Windows Task Scheduler)
+
+Times are **US Eastern** (convert them if your PC uses another time zone). The 3:00 PM scan is the one that freezes
+a card under "In play" once its 3:45 PM enter-by passes.
 
 1. Open **Task Scheduler** → **Create Task…** (not "Basic Task").
 2. **General**: name it `Earnings Evaluator scan`; choose "Run only when user is logged on" (git needs your login).
 3. **Triggers** → **New…**: Weekly, Monday to Friday, start **10:30 AM**. Add a second trigger at **3:00 PM**.
 4. **Actions** → **New…**: Program `C:\path\to\earnings-evaluator\scan.bat`, Start in `C:\path\to\earnings-evaluator`.
-5. **Conditions**: untick "Start the task only if the computer is on AC power" on a laptop.
+5. **Conditions**: untick "Start the task only if the computer is on AC power" on a laptop. Tick "Wake the computer
+   to run this task" if it sleeps.
 6. **Settings**: tick "Run task as soon as possible after a scheduled start is missed".
 
 Or from PowerShell (adjust the path):
@@ -70,56 +62,44 @@ schtasks /Create /TN "Earnings Evaluator 1030" /TR "C:\path\to\earnings-evaluato
 schtasks /Create /TN "Earnings Evaluator 1500" /TR "C:\path\to\earnings-evaluator\scan.bat" /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 15:00
 ```
 
-Each run appends to `scan.log` (not committed). On early-close days (1:00 PM ET) the 3:00 PM run is indicative.
+`scan.bat` runs the scan, then commits and pushes `data/` only. Each run appends to `scan.log` (not committed).
+Holidays need nothing special: the scan runs, finds the market closed, and labels itself Indicative. On half days
+the 3:00 PM run is after the 1:00 PM close and is Indicative too.
 
 ## Deploy on Streamlit Community Cloud
 
-1. Go to **share.streamlit.io** and sign in with GitHub.
-2. Private repo access: click your GitHub username (upper left) → **Settings** → **Linked accounts** → under
-   *Source control* click **Connect here** → **Authorize streamlit**.
-3. **Create app** (upper right) → **Yup, I have an app**.
-4. Repository `<you>/earnings-evaluator`, Branch `main`, Main file path `streamlit_app.py`. Optionally pick an app URL.
-5. **Advanced settings**: Python **3.12**. Paste secrets (TOML, see below): at least `GITHUB_TOKEN` and `GITHUB_REPO` so scans are saved. **Save**.
-6. **Deploy**. The first build installs `requirements.txt` and takes a few minutes.
-7. A private repo makes a private app (only you). To let someone else view it: **Share** (upper right) → enter an
-   email → **Invite**. Free accounts get one private app.
-8. Open the app and press **Run scan now**. Each scan commits to the repo; the app picks up the new snapshot automatically.
+1. Sign in at https://share.streamlit.io with GitHub, and allow access to private repos (Settings → Linked accounts).
+2. **Create app** → "Deploy a public app from GitHub" → repo `jrhea815/earnings-evaluator`, branch `main`, main file
+   `streamlit_app.py`.
+3. **Advanced settings**: Python **3.12**. No secrets are needed: the page only reads committed snapshots.
+4. **Deploy**. Every push of `data/` from `scan.bat` updates the page; the app picks up code changes without a reboot.
 
-Edit secrets later: workspace → the ⋮ menu next to the app → **Settings** → **Secrets** → **Save**.
+A private repo makes a private app; share it from the app's **Share** button with your own email.
 
 ## Secrets
 
-Locally in `.streamlit/secrets.toml` (git-ignored); on Cloud in the Secrets box. Never in the repo, never in chat.
-See `.streamlit/secrets.toml.example`.
-
-| Key | What it turns on |
-| --- | --- |
-| `GITHUB_TOKEN` | Lets the Run scan button save results to the repo. A fine-grained personal access token: github.com → Settings → Developer settings → Fine-grained tokens → Generate. Repository access: only `earnings-evaluator`. Permissions: Contents, read and write. Pick an expiry and renew it when it lapses. |
-| `GITHUB_REPO` | `owner/name` of this repo, e.g. `jrhea815/earnings-evaluator`. (`GITHUB_BRANCH` defaults to `main`.) |
-| `TRADIER_TOKEN` | Options and prices from Tradier instead of Yahoo (we still compute IV ourselves). |
-| `TRADIER_SANDBOX` | Defaults to `"true"` (Tradier's delayed sandbox). Set `"false"` for a production token. |
-| `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` | Reddit posts on Money vs. Mood. Reddit blocks anonymous requests; create a free "script" app at reddit.com/prefs/apps. |
-
-**Tradier licensing:** Tradier's market data is intended for its brokerage account holders. Check your agreement
-before using it for this tool.
+None are required. Optional, on your PC only, in `.streamlit/secrets.toml` (git-ignored; see
+`.streamlit/secrets.toml.example`): `TRADIER_TOKEN` (and `TRADIER_SANDBOX`) to scan with Tradier quotes instead of
+Yahoo. Never commit real values or paste them anywhere else.
 
 ## Data sources and limits
 
-- Yahoo Finance (default): quotes, chains, earnings dates and times, estimates, news. Unofficial; it can be slow,
-  rate-limited or wrong, and the app says so when it fails.
-- Nasdaq earnings calendar when reachable (it was blocked from the development PC; Yahoo's calendar is the fallback).
-- StockTwits public stream. Reddit with your own keys.
-- No historical option prices: "past wins X/Y" is a replay of today's trade on past moves, not a backtest.
-
-## Repo size
-
-Each full scan writes a ~150 KB gzipped snapshot; only the newest 15 are kept on disk, but git history keeps every
-pushed version: roughly 1 MB per scan day at two scans a day, so a few hundred MB a year. If it grows too large,
-squash old `data/` history or move snapshots to a release asset.
+- Yahoo Finance: quotes, chains, prices, earnings dates and times. Unofficial; it can be slow, rate-limited or
+  wrong, and the page says so when it fails.
+- Nasdaq's earnings calendar when reachable; Yahoo's calendar is the fallback. A report whose date or time is
+  unconfirmed or disputed between sources is skipped.
+- IV comes from bid/ask mids with Black-Scholes, never Yahoo's IV field. Weekend and overnight quotes are often stale,
+  which is why closed-market scans are Indicative.
+- No historical option prices: the EV range resamples the stock's own past moves through today's trade. It is not a
+  backtest. `data/picks.csv` records every shown trade, its quotes and its exit plan, and later scans add the stock's
+  actual reaction-day close, so results can be checked.
 
 ## Project layout
 
+- `config.py`: every threshold.
 - `core/`, `providers/`, `scanner/`: plain Python, no Streamlit; all logic and tests live here.
-- `app_pages/`, `ui/`, `streamlit_app.py`: display only.
-- `data/`: snapshots, scorecard, paper logs, direction model and report, peer table (written by the scanner).
-- `CLAUDE.md`: the rules this project follows (data, math, hosting).
+  - `core/pipeline.py`: one ticker through every rule. `core/evaluate.py`: EV with fills both ways.
+    `core/chart.py`: chart rules. `core/exitplan.py`: exit plans. `core/inplay.py`: frozen cards.
+- `streamlit_app.py`, `ui/`: the page, display only.
+- `data/`: snapshots and `picks.csv`, written by the scanner only.
+- `CLAUDE.md`: the rules this project follows.

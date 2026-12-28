@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("core", "ui", "providers", "scanner", "app_pages")
+PACKAGES = ("config", "core", "ui", "providers", "scanner")
 _STAMPS = "_earnings_evaluator_code_stamps"     # kept on `sys` so it lives as long as the server process
 
 

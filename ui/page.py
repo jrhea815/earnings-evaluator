@@ -5,8 +5,23 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from config import SIZE_BUCKETS, size_bucket, size_label
 from core import freshness, inplay
 from core import trading_calendar as tc
+
+SIZE_NAME = {k: name for k, name, *_ in SIZE_BUCKETS}
+ANY = "any"
+
+
+def size_picker() -> str | None:
+    """Trade size: the most one trade can lose. None = the best trades of any size."""
+    opts = [ANY] + [k for k, *_ in SIZE_BUCKETS]
+    pick = st.segmented_control("Trade size: the most one trade can lose", opts, default=ANY, key="size",
+                                format_func=lambda k: "Any size" if k == ANY else size_label(k),
+                                help="Max loss of one contract set, commissions included. Smaller sizes show each "
+                                     "ticker's best trade that fits, which can differ from its best trade overall.")
+    return None if pick in (None, ANY) else pick
+
 
 FOOTER = "Research tool, not financial advice. It never places orders."
 
@@ -36,11 +51,12 @@ def day_text(d) -> str:
     return f"{d:%a %b} {d.day}"
 
 
-def top_line(snap: dict, now, cfg) -> None:
+def top_line(snap: dict, now, cfg, n_trades: int, size: str | None) -> None:
     m = snap["meta"]
     created = pd.Timestamp(m["created"])
+    of = f" ({SIZE_NAME[size]})" if size else ""
     st.markdown(f"**Scanned {when(created)} ET** · market {'open' if m['market_open'] else 'closed'} · "
-                f"**{m['n_scanned']} reports scanned, {m['n_trades']} trade{'s' if m['n_trades'] != 1 else ''}**")
+                f"**{m['n_scanned']} reports scanned, {n_trades} trade{'s' if n_trades != 1 else ''}{of}**")
     fr = freshness.status(created, now, cfg)
     if fr["stale"]:
         st.error(f"**Stale: don't trade from this.** This scan is from {when(created)}; a scheduled scan was due "
@@ -72,7 +88,8 @@ def card(c: dict, i: int | None, key: str, frozen: bool = False) -> None:
         st.markdown(f"`{legs_text(c)}`, exp {exp:%b} {exp.day} &nbsp;·&nbsp; **Enter by {when(c['enter_by'])} ET**")
         pay = (f"Pay **{usd2(c['net_fill'] / 100)}** or less" if c["net_fill"] > 0
                else f"Collect **{usd2(-c['net_fill'] / 100)}** or more")
-        st.markdown(f"{pay} · Max loss **{usd(c['max_loss'])}** · EV **{usd(c['ev'], True)}** "
+        size = SIZE_NAME[c.get("size") or size_bucket(c["max_loss"])]
+        st.markdown(f"{pay} · Max loss **{usd(c['max_loss'])}** ({size}) · EV **{usd(c['ev'], True)}** "
                     f"({c['ev_per_risk']:.0%} of risk) · Chance of profit **{c['p_profit']:.0%}**")
         st.markdown(f"**WHY** &nbsp; {c['why']}  \n**CHART** &nbsp; {c['chart_text']}")
         if c.get("wide_spreads"):
@@ -118,11 +135,17 @@ def page(snap: dict | None, msg: str, now, cfg) -> None:
         st.info(msg or "No snapshot yet. Run scan.bat (or `python -m scanner.run`) on your PC.")
         st.caption(FOOTER)
         return
-    top_line(snap, now, cfg)
-    live, play = inplay.split(snap, now)
+    head = st.container()
+    size = size_picker()
+    live, play = inplay.split(snap, now, size)
+    with head:
+        top_line(snap, now, cfg, len(live), size)
     if live:
         for i, c in enumerate(live, 1):
             card(c, i, f"live{i}")
+    elif size and inplay.split(snap, now)[0]:
+        st.info(f"No {SIZE_NAME[size].lower()} trades today ({size_label(size)}). Other sizes have trades: pick "
+                "Any size to see them. Rules are never loosened to fill a size.", icon=":material/do_not_disturb_on:")
     else:
         st.info("No trades today. Every name failed at least one rule (see below). That's a valid result: the rules "
                 "are never loosened to fill the page.", icon=":material/do_not_disturb_on:")

@@ -10,7 +10,19 @@ def _t(x) -> pd.Timestamp:
 
 
 def key(card: dict) -> tuple:
-    return (card["ticker"], (card.get("report") or {}).get("date"))
+    """One trade: ticker, report and the exact legs (a ticker can show different structures in different sizes)."""
+    legs = tuple((l.get("kind"), l.get("strike"), l.get("qty")) for l in card.get("legs") or [])
+    return (card["ticker"], (card.get("report") or {}).get("date"), card.get("expiry"), legs)
+
+
+def all_cards(snapshot: dict) -> list[dict]:
+    """Every trade card a snapshot showed, in any size view, without repeats."""
+    out, seen = [], set()
+    for c in list(snapshot.get("cards") or []) + [c for v in (snapshot.get("by_size") or {}).values() for c in v]:
+        if key(c) not in seen:
+            out.append(c)
+            seen.add(key(c))
+    return out
 
 
 def carry(prev: dict | None, now) -> list[dict]:
@@ -20,7 +32,7 @@ def carry(prev: dict | None, now) -> list[dict]:
         return []
     now = _t(now)
     out, seen = [], set()
-    for c in list(prev.get("in_play") or []) + list(prev.get("cards") or []):
+    for c in list(prev.get("in_play") or []) + all_cards(prev):
         last = _t(c["plan"]["last_exit"])
         if _t(c["enter_by"]) <= now < last and key(c) not in seen:
             frozen = dict(c)
@@ -30,13 +42,20 @@ def carry(prev: dict | None, now) -> list[dict]:
     return out
 
 
-def split(snapshot: dict, now) -> tuple[list[dict], list[dict]]:
-    """For the page between scans: (trade cards still enterable, in-play cards). A trade card whose enter-by passed
-    since the scan moves to In play; in-play cards past their last exit drop off."""
+def split(snapshot: dict, now, size: str | None = None) -> tuple[list[dict], list[dict]]:
+    """For the page between scans: (trade cards still enterable, in-play cards). `size` picks one trade-size list
+    (None = the overall best). A trade card from any list whose enter-by passed since the scan moves to In play,
+    whatever size is shown; in-play cards past their last exit drop off."""
     now = _t(now)
-    live, play = [], []
-    for c in snapshot.get("cards") or []:
-        (live if now < _t(c["enter_by"]) else play).append(c)
+    if size is None:
+        shown = snapshot.get("cards") or []
+    elif "by_size" in snapshot:
+        shown = snapshot["by_size"].get(size) or []
+    else:                                            # older snapshot: only the overall cards, sorted by size
+        from config import size_bucket
+        shown = [c for c in snapshot.get("cards") or [] if size_bucket(c["max_loss"]) == size]
+    live = [c for c in shown if now < _t(c["enter_by"])]
+    play = [c for c in all_cards(snapshot) if now >= _t(c["enter_by"])]
     play = [c for c in (snapshot.get("in_play") or []) + play if now < _t(c["plan"]["last_exit"])]
     seen, uniq = set(), []
     for c in play:

@@ -3,7 +3,32 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, fields
 
-MAX_DAYS_AHEAD = 42                     # about 2 months of trading days: the furthest a scan may look
+MAX_DAYS_AHEAD = 42
+
+# Trade size = max loss of one contract of the structure, commissions included, in dollars.
+# (key, name, low exclusive, high inclusive; None = no limit). The page can show one size at a time.
+SIZE_BUCKETS = (
+    ("micro", "Micro", 0, 150),
+    ("small", "Small", 150, 600),
+    ("mid", "Mid", 600, 1500),
+    ("large", "Large", 1500, None),
+)
+
+
+def size_bucket(max_loss: float) -> str:
+    for key, _, lo, hi in SIZE_BUCKETS:
+        if max_loss > lo and (hi is None or max_loss <= hi):
+            return key
+    return SIZE_BUCKETS[0][0]
+
+
+def size_label(key: str) -> str:
+    """'Small ($150 to $600)'."""
+    for k, name, lo, hi in SIZE_BUCKETS:
+        if k == key:
+            return f"{name} (up to ${hi:,})" if lo == 0 else f"{name} (${lo:,}+)" if hi is None else \
+                f"{name} (${lo:,} to ${hi:,})"
+    return key                     # about 2 months of trading days: the furthest a scan may look
 
 
 @dataclass

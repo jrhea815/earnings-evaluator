@@ -10,6 +10,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from config import size_bucket
 from core import chart as chartmod
 from core import exitplan
 from core import trading_calendar as tc
@@ -51,7 +52,7 @@ def analyze_ticker(row: dict, provider, cfg, as_of=None, now=None) -> dict:
     as_of = pd.Timestamp(as_of).normalize() if as_of is not None else tc.today_et()
     now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz=tc.ET)
     res = {"ticker": row["ticker"], "company": row.get("company", ""), "market_cap": row.get("market_cap"),
-           "skip": None, "card": None, "problems": []}
+           "skip": None, "card": None, "cards": [], "problems": []}
     try:
         _run(row, provider, cfg, as_of, now, res)
     except Skip as s:
@@ -215,15 +216,26 @@ def _run(row, provider, cfg, as_of, now, res):
         raise Skip(R_CHART, "; ".join(dict.fromkeys(chart_fail)))
 
     priced.sort(key=lambda x: (x[1]["thin_edge"], -x[1]["ev_per_risk"]))
-    st, out, cc = priced[0]
+    best: dict[str, tuple] = {}                      # the best passing structure in each trade size
+    for p in priced:
+        best.setdefault(size_bucket(p[1]["max_loss"]), p)
+    ctx = dict(tkr=tkr, res=res, rep=rep, spot=spot, T1=T1, time_left=time_left, ev=ev, r=r, q=q, cfg=cfg, ch=ch,
+               implied=implied, e1=e1, m=m, ratio=ratio, hist=hist, pre_sd=pre_sd,
+               series=chartmod.series(prices, as_of))
+    res["cards"] = [_card(st, out, cc, **ctx) for st, out, cc in best.values()]
+    res["card"] = res["cards"][0]                    # the ticker's best overall
+
+
+def _card(st, out, cc, *, tkr, res, rep, spot, T1, time_left, ev, r, q, cfg, ch, implied, e1, m, ratio, hist,
+          pre_sd, series) -> dict:
     curve = reaction_curve(st, spot, T1, time_left, ev["event_var"], r, cfg, q)
     plan = exitplan.build(st, out, ch, {"spot": spot, "implied_move": implied, "reaction_date": rep["reaction_date"],
                                         "expiry": pd.Timestamp(e1), "T1": T1, "time_left": time_left,
                                         "event_var": ev["event_var"], "r": r, "q": q, "curve": curve,
                                         "chart_check": cc}, cfg)
     wide = max((l.ask - l.bid) / l.mid * 100 for l in st.legs if l.mid > 0) > cfg.wide_spread_pct
-    res["card"] = {
-        "ticker": tkr, "company": res["company"], "structure": st.name, "note": st.note,
+    return {
+        "ticker": tkr, "size": size_bucket(out["max_loss"]), "company": res["company"], "structure": st.name, "note": st.note,
         "legs": [_leg_dict(l) for l in st.legs], "expiry": e1, "report": res["report"],
         "enter_by": rep["enter_by"].isoformat(), "spot": spot,
         "net_fill": out["net_fill"], "net_mid": out["net_mid"], "max_loss": out["max_loss"],
@@ -234,7 +246,7 @@ def _run(row, provider, cfg, as_of, now, res):
         "expected_pct": m["expected_abs"], "p_up": m["p_up"], "ratio": ratio, "n_moves": len(hist),
         "why": f"Options price a {implied * 100:.1f}% move; the model expects {m['expected_abs']:.1f}%.",
         "chart_text": cc["text"], "wide_spreads": bool(wide), "plan": _plan_json(plan),
-        "chart_levels": res["chart"], "pre_sd": pre_sd, "chart_series": chartmod.series(prices, as_of),
+        "chart_levels": res["chart"], "pre_sd": pre_sd, "chart_series": series,
         "targets": [list(z) for z in plan["take_profit"]["zones"]], "stops": _stops(plan, cc),
     }
 

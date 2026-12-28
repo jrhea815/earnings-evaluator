@@ -95,3 +95,22 @@ def test_chart_figure_has_labeled_lines(mock_card):
     assert {"50-day SMA", "200-day SMA"} <= names
     notes = [a.text for a in fig.layout.annotations]
     assert any(n.startswith("Breakeven") for n in notes) and any(n.startswith("Target") for n in notes)
+
+
+def test_size_picker_filters_cards(tmp_path, monkeypatch, mock_card):
+    now = pd.Timestamp.now(tz=tc.ET)
+    small = shift(mock_card, pd.Timedelta(days=1), pd.Timedelta(days=2), ticker="SML")
+    big = shift(mock_card, pd.Timedelta(days=1), pd.Timedelta(days=2), ticker="BIG")
+    small.update(size="small", max_loss=300.0)
+    big.update(size="large", max_loss=2400.0)
+    write(tmp_path, now, cards=[big, small])
+    snap, _ = snapshot.latest(tmp_path)
+    snap["by_size"] = {"micro": [], "small": [small], "mid": [], "large": [big]}
+    snapshot.write(snap, now + pd.Timedelta(seconds=1), tmp_path)
+    at = app(tmp_path, monkeypatch)
+    assert "2 trades" in text(at) and "BIG" in text(at) and "(Large)" in text(at)
+    at.segmented_control[0].set_value("small").run()
+    t = text(at)
+    assert "1 trade (Small)" in t and "SML" in t and "BIG" not in t
+    at.segmented_control[0].set_value("micro").run()
+    assert "No micro trades today" in text(at)

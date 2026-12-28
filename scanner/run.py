@@ -132,12 +132,13 @@ def scan(a, data_dir: Path, provider, cfg: Config = CONFIG, now: pd.Timestamp | 
     in_play = inplay.carry(prev, now)
     held = {inplay.key(c) for c in in_play}
     cards = [c for c in ranked["cards"] if inplay.key(c) not in held]
+    by_size = {k: [c for c in v if inplay.key(c) not in held] for k, v in ranked["by_size"].items()}
     meta = {"created": now.isoformat(), "as_of": str(as_of.date()), "market_open": is_open, "indicative": not is_open,
             "provider": provider.name, "calendar_sources": sources, "days": [str(d.date()) for d in days],
             "n_scanned": ranked["n_scanned"], "n_trades": len(cards), "n_passed": ranked["n_passed"],
             "problems": problems + list(getattr(provider, "problems", []))[:50],
             "duration_s": round(time.time() - t0, 1), "config": cfg.to_dict()}
-    snap = {"meta": meta, "cards": cards, "in_play": in_play, "skipped": ranked["skipped"],
+    snap = {"meta": meta, "cards": cards, "by_size": by_size, "in_play": in_play, "skipped": ranked["skipped"],
             "funnel": ranked["funnel"]}
     path = snapshot.write(snap, now, data_dir)
     log(f"\nSnapshot written: {path.name}  ({path.stat().st_size / 1024:,.0f} KB)")
@@ -150,7 +151,7 @@ def scan(a, data_dir: Path, provider, cfg: Config = CONFIG, now: pd.Timestamp | 
     except Exception as e:                       # never lose a scan over the log
         log(f"picks.csv: could not fill outcomes ({type(e).__name__}: {e})")
     if is_open and not a.no_log:
-        log(f"picks.csv: appended {picks.append(pk, cards, now.isoformat())} trades")
+        log(f"picks.csv: appended {picks.append(pk, inplay.all_cards(snap), now.isoformat())} trades")
     else:
         log("picks.csv: market closed, so this scan is indicative and nothing was appended")
 
@@ -167,6 +168,11 @@ def print_summary(snap: dict, log) -> None:
         log(f"  {f['removed']:>4}  {f['rule']:<34} {f['left']:>4} left")
     for i, c in enumerate(snap["cards"], 1):
         log("\n" + card_text(c, i))
+    from config import SIZE_BUCKETS, size_label
+    for k, *_ in SIZE_BUCKETS:
+        cs = (snap.get("by_size") or {}).get(k) or []
+        log(f"\n{size_label(k)}: " + (", ".join(f"{c['ticker']} {c['structure']} max loss ${c['max_loss']:,.0f}"
+                                               for c in cs) or "none"))
     if snap["in_play"]:
         log("\nIn play: " + ", ".join(f"{c['ticker']} {c['structure']}" for c in snap["in_play"]))
 

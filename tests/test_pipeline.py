@@ -99,3 +99,41 @@ def test_split_moves_passed_cards_to_in_play_between_scans():
 def test_enter_by_is_3_45_pm():
     c = run(event_vol=0.6)["card"]
     assert pd.Timestamp(c["enter_by"]) == pd.Timestamp("2026-11-12 15:45", tz=tc.ET)
+
+
+def test_size_buckets_edges():
+    from config import size_bucket, size_label
+    assert [size_bucket(x) for x in (40, 150, 150.01, 600, 601, 1500, 1501, 9000)] == \
+        ["micro", "micro", "small", "small", "mid", "mid", "large", "large"]
+    assert size_label("micro") == "Micro (up to $150)" and size_label("large") == "Large ($1,500+)"
+    assert size_label("small") == "Small ($150 to $600)"
+
+
+def test_one_card_per_size_per_ticker():
+    r = run(event_vol=0.6)
+    sizes = [c["size"] for c in r["cards"]]
+    assert r["card"] is r["cards"][0] and len(sizes) == len(set(sizes)) >= 1
+    for c in r["cards"]:
+        from config import size_bucket
+        assert size_bucket(c["max_loss"]) == c["size"] and c["ev"] > 0
+
+
+def sized(t, size, epr, legs=1):
+    c = card(t, epr)
+    c.update(size=size, legs=[{"kind": "C", "strike": 100 + legs, "qty": 1}], expiry="2026-11-20")
+    return c
+
+
+def test_rank_by_size_and_in_play_from_any_size():
+    small_a, large_a = sized("A", "small", 0.05, 1), sized("A", "large", 0.20, 2)
+    results = [{"ticker": "A", "card": large_a, "cards": [large_a, small_a], "skip": None},
+               {"ticker": "B", "card": sized("B", "small", 0.10), "cards": [sized("B", "small", 0.10)], "skip": None}]
+    out = ranking.rank(results, CFG)
+    assert [c["ticker"] for c in out["cards"]] == ["A", "B"]
+    assert [c["ticker"] for c in out["by_size"]["small"]] == ["B", "A"] and out["by_size"]["micro"] == []
+    snap = {"cards": out["cards"], "by_size": out["by_size"], "in_play": []}
+    live, _ = inplay.split(snap, pd.Timestamp("2026-11-12 09:00", tz=tc.ET), "small")
+    assert [c["ticker"] for c in live] == ["B", "A"] and live[1]["size"] == "small"
+    # after enter-by, A's small card goes to In play even though the overall list showed A's large card
+    frozen = inplay.carry({"meta": {}, **snap}, pd.Timestamp("2026-11-12 16:30", tz=tc.ET))
+    assert sorted((c["ticker"], c["size"]) for c in frozen) == [("A", "large"), ("A", "small"), ("B", "small")]

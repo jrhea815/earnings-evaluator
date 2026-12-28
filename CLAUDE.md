@@ -32,6 +32,9 @@ This file follows the simple-version spec (branch `simplify`, Dec 2026), which r
   half-spread entering AND exiting (exit spreads = entry spreads in dollars). $0.65 per contract per leg each way.
 - Gate EV > 0. 200 resamples of past moves; an EV range that includes zero or sits below it (bottom <= 0) = "Thin edge", ranked below every card
   without it. Then EV / max loss. Max 5 cards, best first, one per ticker.
+- Trade sizes (`SIZE_BUCKETS` in `config.py`, by one contract set's max loss): Micro to $150, Small $150-600, Mid
+  $600-1,500, Large $1,500+. Each size lists each ticker's best passing structure of that size (max 5); the page
+  picks one size or Any. Sizes never loosen a rule.
 - Structures: iron condor (2+ wing widths) when implied/expected > 1.2; long straddle/strangle when < 0.8; call debit
   spread when P(up) >= 60%; put debit spread when <= 40%. Never a naked short option.
 - Liquidity: ATM spread <= 25% of mid and OI >= 100. Above 10%: "Wide spreads: use a limit order".

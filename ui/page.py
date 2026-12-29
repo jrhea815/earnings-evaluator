@@ -97,6 +97,8 @@ def card(c: dict, i: int | None, key: str, frozen: bool = False) -> None:
             st.markdown("\n".join(f"- {d}" for d in explain.drivers(c, CONFIG)))
         if c.get("wide_spreads"):
             st.markdown(":material/info: Wide spreads: use a limit order.")
+        st.markdown("**ENTRY PLAN**")
+        st.markdown("\n".join(f"- **{k}** &nbsp; {v}" for k, v in explain.entry(c, CONFIG)))
         st.markdown(f"**EXIT PLAN ({day_text(p['reaction_day'])})**")
         st.markdown("\n".join(f"- **{k}** &nbsp; {v}" for k, v in p["lines"]))
         for n in p["notes"]:

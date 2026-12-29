@@ -30,7 +30,7 @@ This file follows the simple-version spec (branch `simplify`, Dec 2026), which r
 - 7 models by MLE, AICc weights, 20,000 sims from a fixed seed; this quarter's own scale only if AICc prefers it.
 - Value every simulated move at the reaction close after the IV crush. Fills: mid worsened by 50% of each leg's
   half-spread entering AND exiting (exit spreads = entry spreads in dollars). $0.65 per contract per leg each way.
-- Gate EV > 0. 200 resamples of past moves; an EV range that includes zero or sits below it (bottom <= 0) = "Thin edge", ranked below every card
+- Gate EV > 0. 200 resamples of past moves (each redoes the same-quarter test and uses the scale it supports, like the sims); an EV range that includes zero or sits below it (bottom <= 0) = "Thin edge", ranked below every card
   without it. Then EV / max loss. Max 5 cards, best first, one per ticker.
 - Trade sizes (`SIZE_BUCKETS` in `config.py`, by one contract set's max loss): Micro to $150, Small $150-600, Mid
   $600-1,500, Large $1,500+. Each size lists each ticker's best passing structure of that size (max 5); the page
@@ -56,6 +56,8 @@ This file follows the simple-version spec (branch `simplify`, Dec 2026), which r
 - Bounce holds (debit spreads only) need all four: hard level named and inside the 5-95% band; two 30-min closes
   confirming; gain >= 1.5x loss at the next close; a full session before expiration day. Otherwise "Don't hold this
   one" with the reason. Condors are held only while a hard level stands, within the reaction day.
+- Every card also gets an entry plan (`core/explain.py`): after 10:00 AM until enter-by, one package order, start at
+  the mid and step $0.05 every 3 minutes toward the card's price, never past it; unfilled by enter-by = no trade.
 - Every card: the overnight-gap line. When a hold is allowed: "EV assumes the reaction-day exit...".
 
 ## In play
@@ -65,7 +67,9 @@ This file follows the simple-version spec (branch `simplify`, Dec 2026), which r
 ## Data and hosting
 - `python -m scanner.run` scans the next 5 trading days (max 42 in `config.py`) and writes a timestamped snapshot to
   `data/`. The page only reads snapshots (Yahoo often blocks Streamlit Cloud).
-- `scan.bat` runs the scan and commits and pushes `data/` only; Task Scheduler weekdays 10:30 AM and 3:00 PM ET.
+- GitHub Actions (`.github/workflows/scan.yml`) runs the scan weekdays 10:30 AM and 3:00 PM ET and commits `data/`
+  only; `scanner/slot.py` keeps the run inside the slot (UTC crons for EST and EDT). `scan.bat` does the same from a
+  PC; use one or the other. A scheduled scan counts as due up to `scan_minutes` (60) after its slot.
 - A snapshot older than the last scheduled scan shows "Stale: don't trade from this". Scans outside market hours
   are "Indicative" and not logged. Shown trades, quotes and exit plans are appended to `data/picks.csv`.
 - Throttle, retry with backoff; one bad ticker never stops a scan.

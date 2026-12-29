@@ -93,6 +93,10 @@ class Config:
     tp_cap: float = 0.80                # of the best P&L within the 5th-95th percentile of simulated moves
     place_time: str = "09:45"
     check_time: str = "11:00"
+    # entry plan: start at the mid, step toward the card's price, never past it
+    entry_after: str = "10:00"          # skip the first half hour, when option spreads are widest
+    entry_step: float = 0.05            # dollars per share per step
+    entry_wait_min: int = 3             # minutes between steps
     exit_before_close_min: int = 15     # final exit 15 minutes before the close (3:45 PM on a normal day)
     check_before_close_min: int = 120   # on a half day the 11:00 check moves to at most 2 hours before the close
     flat_share: float = 0.5             # "no movement" = under this share of the implied move
@@ -102,7 +106,7 @@ class Config:
     # ---- page ----
     max_cards: int = 5
     scan_times: tuple = ("10:30", "15:00")   # scheduled scans, ET, on trading days (scan.bat + Task Scheduler)
-    scan_minutes: int = 20                   # a scheduled scan counts as due this long after it starts
+    scan_minutes: int = 60               # a scheduled scan may start this late (GitHub Actions often runs late)
 
     def to_dict(self) -> dict:
         d = asdict(self)

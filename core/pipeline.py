@@ -198,7 +198,7 @@ def _run(row, provider, cfg, as_of, now, res):
     res["chart"] = _chart_summary(ch)
     priced, ev_fail, chart_fail = [], [], []
     for st in sts:
-        out = evaluate(st, spot, m["sims"], T1, time_left, ev["event_var"], r, cfg, past_moves_pct=moves, q=q,
+        out = evaluate(st, spot, m["sims"], T1, time_left, ev["event_var"], r, cfg, past_moves_pct=moves, past_sameq=hist["same_quarter"].to_numpy(bool), q=q,
                        pre_sd=pre_sd)
         if out is None:
             continue
@@ -244,11 +244,20 @@ def _card(st, out, cc, *, tkr, res, rep, spot, T1, time_left, ev, r, q, cfg, ch,
         "thin_edge": out["thin_edge"], "breakevens": out["breakevens"], "commissions": out["commissions"],
         "implied_pct": implied * 100, "implied_method": ev["method"], "straddle_pct": res["straddle_pct"],
         "expected_pct": m["expected_abs"], "p_up": m["p_up"], "ratio": ratio, "n_moves": len(hist),
+        "seasonal": _seasonal(m, hist),
         "why": f"Options price a {implied * 100:.1f}% move; the model expects {m['expected_abs']:.1f}%.",
         "chart_text": cc["text"], "wide_spreads": bool(wide), "plan": _plan_json(plan),
         "chart_levels": res["chart"], "pre_sd": pre_sd, "chart_series": series,
         "targets": [list(z) for z in plan["take_profit"]["zones"]], "stops": _stops(plan, cc),
     }
+
+
+def _seasonal(m: dict, hist) -> dict:
+    """The same-quarter finding the simulations use: scale 1.0 unless AICc prefers this quarter's own size."""
+    s = m.get("seasonal") or {}
+    return {"supported": bool(s.get("supported")), "scale": float(s.get("scale", 1.0)),
+            "sameq_avg": s.get("b_sameq"), "other_avg": s.get("b_other"),
+            "n_sameq": int(hist["same_quarter"].sum()) if "same_quarter" in hist else 0}
 
 
 def _stops(plan: dict, cc: dict) -> list[dict]:

@@ -36,6 +36,49 @@ def _price(c: dict) -> str:
     return f"pay ${n:,.2f} or less" if n > 0 else f"collect ${-n:,.2f} or more"
 
 
+def entry(c: dict, cfg) -> list[tuple[str, str]]:
+    """(label, text): when to place the order, at what limit price, and how to work it. Rules applied to the
+    card's numbers; the card's price is the limit because the EV was worked out at it."""
+    enter = pd.Timestamp(c["enter_by"]).tz_convert(tc.ET)
+    day = enter.tz_localize(None).normalize()
+    h, mi = map(int, cfg.entry_after.split(":"))
+    start = pd.Timestamp(day).tz_localize(tc.ET) + pd.Timedelta(hours=h, minutes=mi)
+    credit = c["net_fill"] < 0
+    mid, lim = abs(c["net_mid"]) / 100, abs(c["net_fill"]) / 100
+    steps = max(int(round(abs(lim - mid) / cfg.entry_step)), 0)
+    legs = len(c.get("legs") or [])
+    verb, toward = ("Sell", "down") if credit else ("Buy", "up")
+    last_scan = cfg.scan_times[-1]
+    lh, lm = map(int, last_scan.split(":"))
+    scan_t = pd.Timestamp(day).tz_localize(tc.ET) + pd.Timedelta(hours=lh, minutes=lm + cfg.scan_minutes)
+    out = [("When", f"Any session from now to {fmt_time(enter)} ET, between {_clock(start)} and "
+                    f"{_clock(enter)}: the first half hour has the widest option spreads. On {_day(day)}, the "
+                    f"{_clock(scan_t - pd.Timedelta(minutes=cfg.scan_minutes))} scan re-checks every card; if this "
+                    f"one is still listed after it (about {_clock(scan_t)}), it still passes both rules with fresh "
+                    f"quotes.")]
+    out.append(("Order", f"One {legs}-leg order for the whole position ({verb.lower()} the "
+                         f"{c['structure'].lower()} as one package), limit price only. Never enter the legs "
+                         f"one at a time" + (": a short leg on its own would be a naked short option." if credit
+                                             else ".")))
+    if credit:
+        price = f"Start at the mid credit, ${mid:,.2f}. The least you accept is ${lim:,.2f}."
+    else:
+        price = f"Start at the mid, ${mid:,.2f}. The most you pay is ${lim:,.2f}."
+    out.append(("Limit price", f"{price} That's the card's price: every number on the card assumes it, and a worse "
+                               f"fill makes the EV smaller than shown."))
+    if steps:
+        work = (f"If it hasn't filled in {cfg.entry_wait_min} minutes, move the limit {toward} ${cfg.entry_step:.2f}. "
+                f"Repeat every {cfg.entry_wait_min} minutes; it takes {steps} step{'s' if steps != 1 else ''} to "
+                f"reach ${lim:,.2f}. Stop there.")
+    else:
+        work = f"The mid and the card's price are the same, so leave the limit at ${lim:,.2f}."
+    out.append(("Work it", f"{work} Not filled by {_clock(enter)} on {_day(day)}: no trade. Don't chase it past the "
+                           f"card's price, and don't enter after the close."))
+    out.append(("Size", f"Each position risks up to {_usd(c['max_loss'])} (the card's max loss, commissions "
+                        f"included). Options can gap past any stop, so count the full max loss as at risk."))
+    return out
+
+
 def timing(c: dict, cfg) -> list[tuple[str, str]]:
     """(label, explanation) for Enter by, Place, Check and Final exit."""
     rep, p = c["report"], c["plan"]
@@ -92,6 +135,14 @@ def drivers(c: dict, cfg) -> list[str]:
     s, ratio, n = c["structure"], c["ratio"], c["n_moves"]
     out = [f"**Price vs history.** Options price a {c['implied_pct']:.1f}% move by the reaction close. The model fit "
            f"to {n} past earnings reactions expects {c['expected_pct']:.1f}%. Implied ÷ expected = {ratio:.2f}."]
+    sz = c.get("seasonal") or {}
+    if sz.get("supported"):
+        bigger = "more" if sz["scale"] > 1 else "less"
+        out.append(f"**This quarter.** This quarter's reports moved {sz['sameq_avg']:.1f}% on average "
+                   f"({sz['n_sameq']} reports) against {sz['other_avg']:.1f}% for the other quarters. The model's test "
+                   f"favors sizing this report on that, so every simulated move is ×{sz['scale']:.2f} ({bigger} than "
+                   f"the all-quarter fit). With only {sz['n_sameq']} reports behind it, the pattern can rest on one "
+                   f"or two big moves; the EV range redoes the test on every resample, which is why it can be wide.")
     if s in (STRADDLE, STRANGLE):
         out.append(f"**Why a {s.lower()}.** Below {cfg.cheap_ratio:g}, options look cheap next to how much this stock "
                    f"usually moves on earnings, so the rule buys the move. The most you can lose is what you pay.")

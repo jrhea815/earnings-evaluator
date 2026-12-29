@@ -48,3 +48,23 @@ def test_drivers(card):
     c = dict(card, structure=CONDOR, thin_edge=True)
     d = " ".join(explain.drivers(c, CFG))
     assert "Why an iron condor" in d and "between $" in d and "Thin edge" in d
+
+
+def test_entry_plan(card):
+    e = dict(explain.entry(card, CFG))
+    assert list(e) == ["When", "Order", "Limit price", "Work it", "Size"]
+    mid, lim = card["net_mid"] / 100, card["net_fill"] / 100
+    assert f"${mid:,.2f}" in e["Limit price"] and f"The most you pay is ${lim:,.2f}" in e["Limit price"]
+    assert "10:00 AM" in e["When"] and "3:45 PM" in e["When"] and "3:00 PM scan" in e["When"]
+    assert "no trade" in e["Work it"] and "move the limit up $0.05" in e["Work it"]
+    assert "Never enter the legs one at a time" in e["Order"]
+
+
+def test_entry_plan_for_a_credit_trade(card):
+    c = dict(card, net_mid=-150.0, net_fill=-140.0, structure=CONDOR,
+             legs=[{"qty": q, "kind": k, "strike": s} for q, k, s in ((1, "P", 90), (-1, "P", 95), (-1, "C", 105),
+                                                                     (1, "C", 110))])
+    e = dict(explain.entry(c, CFG))
+    assert "mid credit, $1.50" in e["Limit price"] and "least you accept is $1.40" in e["Limit price"]
+    assert "move the limit down $0.05" in e["Work it"] and "2 steps" in e["Work it"]
+    assert "naked short option" in e["Order"] and "4-leg" in e["Order"]

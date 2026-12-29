@@ -92,11 +92,14 @@ def reaction_curve(st: Structure, spot: float, T1: float, time_left: float, even
 
 
 def evaluate(st: Structure, spot: float, sims_pct, T1: float, time_left: float, event_var: float, r: float, cfg,
-             past_moves_pct=(), q: float = 0.0, pre_sd: float = 0.0) -> dict | None:
+             past_moves_pct=(), q: float = 0.0, pre_sd: float = 0.0, past_sameq=None) -> dict | None:
     """Every number a card needs for one structure, per contract, at the assumed fills both ways.
 
     pre_sd: sd of the ordinary log move between the scan and the last close before the report (0 at the enter-by
     close). Entered at the scan, the position carries that risk too.
+    past_sameq: which past moves are from this quarter. Given, the EV range redoes the model's same-quarter test
+    in every resample and puts that resample's moves on the scale it supports, like the simulations; so the range
+    also carries the doubt about whether this quarter is really different.
     """
     fs, comm, fv = cfg.fill_share, cfg.commission, cfg.crush_floor_var
     sims = np.asarray(sims_pct, dtype=float)
@@ -131,12 +134,34 @@ def evaluate(st: Structure, spot: float, sims_pct, T1: float, time_left: float, 
         # the same drift to the report as the EV: each past move is paired with k drift draws, then averaged
         k = 64 if pre_sd > 0 else 1
         grid = prices_from_moves(spot, past)[:, None] * pre_event_factors(k, pre_sd, cfg.seed)[None, :]
-        past_pnl = pnl_next_close(st, grid.ravel(), T1, time_left, event_var, r, q, "fill", fs, comm, fv)
-        past_pnl = past_pnl.reshape(len(past), k).mean(axis=1)
-        evs = np.array([past_pnl[rng.integers(0, len(past), len(past))].mean() for _ in range(cfg.n_boot)])
+        drift = pre_event_factors(k, pre_sd, cfg.seed)
+
+        def mean_pnl(moves):
+            g = prices_from_moves(spot, moves)[:, None] * drift[None, :]
+            v = pnl_next_close(st, g.ravel(), T1, time_left, event_var, r, q, "fill", fs, comm, fv)
+            return float(v.reshape(len(moves), k).mean(axis=1).mean())
+
+        if past_sameq is None:
+            past_pnl = pnl_next_close(st, grid.ravel(), T1, time_left, event_var, r, q, "fill", fs, comm, fv)
+            past_pnl = past_pnl.reshape(len(past), k).mean(axis=1)
+            evs = np.array([past_pnl[rng.integers(0, len(past), len(past))].mean() for _ in range(cfg.n_boot)])
+            past_ev = float(past_pnl.mean())
+        else:
+            from core.models import seasonal_test
+            sq = np.asarray(past_sameq, dtype=bool)
+
+            def scale(i):
+                return seasonal_test(past[i], sq[i], cfg.criterion)["scale"]
+
+            evs = []
+            for _ in range(cfg.n_boot):
+                i = rng.integers(0, len(past), len(past))
+                evs.append(mean_pnl(past[i] * scale(i)))
+            evs = np.array(evs)
+            allx = np.arange(len(past))
+            past_ev = mean_pnl(past * scale(allx))
         lo, hi = np.percentile(evs, [5, 95])
-        out.update(ev_lo=float(lo), ev_hi=float(hi), thin_edge=bool(lo <= 0),
-                   past_ev=float(past_pnl.mean()))
+        out.update(ev_lo=float(lo), ev_hi=float(hi), thin_edge=bool(lo <= 0), past_ev=past_ev)
     else:
         out.update(ev_lo=float("nan"), ev_hi=float("nan"), thin_edge=True, past_ev=float("nan"))
     return out

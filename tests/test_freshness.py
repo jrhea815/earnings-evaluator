@@ -9,8 +9,8 @@ T = lambda s: pd.Timestamp(s, tz=tc.ET)
 
 
 def test_last_due():
-    assert freshness.last_due(T("2027-01-13 10:45"), CFG) == T("2027-01-12 15:00")   # 10:30 scan still running
-    assert freshness.last_due(T("2027-01-13 10:51"), CFG) == T("2027-01-13 10:30")
+    assert freshness.last_due(T("2027-01-13 11:15"), CFG) == T("2027-01-12 15:00")   # 10:30 scan may still be starting
+    assert freshness.last_due(T("2027-01-13 11:31"), CFG) == T("2027-01-13 10:30")
     assert freshness.last_due(T("2027-01-13 16:00"), CFG) == T("2027-01-13 15:00")
     assert freshness.last_due(T("2027-01-17 12:00"), CFG) == T("2027-01-15 15:00")   # Sunday -> Friday
     assert freshness.last_due(T("2027-01-19 09:00"), CFG) == T("2027-01-15 15:00")   # MLK Monday skipped
@@ -22,3 +22,13 @@ def test_status():
     assert not freshness.status(T("2027-01-13 10:30"), T("2027-01-13 12:00"), CFG)["stale"]
     assert freshness.status(T("2027-01-12 15:00"), T("2027-01-13 12:00"), CFG)["stale"]
     assert not freshness.status(T("2027-01-15 15:01"), T("2027-01-17 12:00"), CFG)["stale"]
+
+
+def test_scheduled_slot_check_for_github_actions():
+    from scanner.slot import due
+    assert due(T("2027-01-13 10:31"), CFG) == "10:30"                 # winter run at 15:30 UTC
+    assert due(T("2027-01-13 09:30"), CFG) is None                    # the summer cron in winter: skipped
+    assert due(T("2027-07-14 11:30"), CFG) is None                    # the winter cron in summer: skipped
+    assert due(T("2027-07-14 15:20"), CFG) == "15:00"                 # a late start still counts
+    assert due(T("2027-01-18 10:35"), CFG) is None                    # MLK Day
+    assert due(T("2027-01-16 10:35"), CFG) is None                    # Saturday

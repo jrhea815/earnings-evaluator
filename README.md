@@ -12,14 +12,12 @@ never loosened to fill the page. Research tool, not financial advice.
 ## How it fits together
 
 ```
-your PC (Task Scheduler, weekdays 10:30 AM and 3:00 PM ET)
-  scan.bat -> python -m scanner.run -> data/snapshots/*.json.gz, data/latest.json, data/picks.csv
-           -> git commit data/ && git push
+GitHub Actions (weekdays 10:30 AM and 3:00 PM ET)   or   your PC (scan.bat + Task Scheduler)
+  python -m scanner.run -> data/snapshots/*.json.gz, data/latest.json, data/picks.csv -> commit data/ and push
 GitHub (private repo) -> Streamlit Community Cloud redeploys -> the page reads the newest snapshot
 ```
 
-The page never fetches market data: Yahoo often blocks requests from Streamlit Cloud, so all scanning happens on
-your PC. If the newest snapshot is older than the last scheduled scan, the page shows **"Stale: don't trade from
+The page never fetches market data: Yahoo often blocks requests from Streamlit Cloud, so scans run elsewhere. If the newest snapshot is older than the last scheduled scan, the page shows **"Stale: don't trade from
 this"**. Scans outside market hours are labeled **Indicative** and nothing from them is logged.
 
 ## Run it locally
@@ -42,7 +40,21 @@ Scanner options:
 
 The scan prints every card as text and how many names each rule removed. Thresholds live in `config.py`.
 
-## Scheduled scans (Windows Task Scheduler)
+## Scheduled scans on GitHub (no PC needed)
+
+`.github/workflows/scan.yml` runs the scan on GitHub's servers on weekdays at 10:30 AM and 3:00 PM ET and commits
+`data/`. Nothing to install. Notes:
+
+- GitHub schedules are in UTC and often start 5 to 30 minutes late, so each slot is listed for both winter and summer
+  time and `scanner/slot.py` skips the one outside the slot. The page allows an hour before showing "Stale".
+- Run it by hand: repo → **Actions** → **Scan** → **Run workflow**. Closed-market runs are labeled Indicative.
+- If Yahoo blocks GitHub's servers, the run's log and the page's "Data problems" line say so. A Tradier token added
+  as a repo secret (**Settings** → **Secrets and variables** → **Actions** → `TRADIER_TOKEN`, and `TRADIER_SANDBOX`)
+  switches quotes to Tradier.
+- Private repos get 2,000 free Actions minutes a month; two scans a day use roughly 200 to 300.
+- Use GitHub or the PC, not both: delete the Task Scheduler tasks if you switch.
+
+## Scheduled scans on a PC (Windows Task Scheduler)
 
 Times are **US Eastern** (convert them if your PC uses another time zone). The 3:00 PM scan is the one that freezes
 a card under "In play" once its 3:45 PM enter-by passes.

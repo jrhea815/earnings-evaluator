@@ -117,3 +117,33 @@ def test_ev_range_uses_the_same_drift_as_ev(condor, event):
     assert flat["past_ev"] == pytest.approx(flat["ev_fill"], abs=0.5)
     assert drift["ev_lo"] <= drift["ev_fill"] <= drift["ev_hi"]
     assert drift["past_ev"] == pytest.approx(drift["ev_fill"], abs=4)
+
+
+def test_ev_range_uses_the_same_quarter_scale_like_the_sims():
+    """OZK, Dec 2026: Januaries moved ~2x the other quarters, so the sims were scaled x1.59, but the EV range
+    resampled the raw moves and contradicted the EV. With the mask, each resample redoes the test."""
+    import math
+    import numpy as np
+    from config import Config
+    from core.evaluate import evaluate
+    from core.models import expected_move
+    from core.structures import BIG_MOVE, STRADDLE, Leg, Structure
+    cfg = Config()
+    jan = [16.2, -5.1, 5.5, 1.9, 7.4, 4.4, 9.7, 0.1]
+    other = [2.2, 2.5, 2.2, 11.8, 0.0, 3.8, 4.9, 2.5, -2.0, -1.8, -1.8, -3.1, -4.6, -6.3, 0.6, 4.7, -4.0, -4.5,
+             0.3, 0.1, -6.9, -2.1, -1.3, 2.1]
+    moves = np.array([(jan[i // 4] if i % 4 == 0 else other[i - i // 4 - 1]) for i in range(32)])
+    sq = np.arange(32) % 4 == 0
+    m = expected_move(moves, sq, 2.9, "AICc", 20000, 7, 8)
+    assert m["seasonal"]["supported"] and m["seasonal"]["scale"] > 1.5
+    st = Structure(STRADDLE, BIG_MOVE, "big move", [Leg(1, "C", 45.0, 1.25, 1.45, 1.35, False, 0.25),
+                                                   Leg(1, "P", 45.0, 2.1, 2.5, 2.3, False, 0.27)])
+    args = (st, 44.21, m["sims"], 54 / 252, 21 / 252, (0.029 / math.sqrt(2 / math.pi)) ** 2, 0.04, cfg)
+    raw = evaluate(*args, past_moves_pct=moves, pre_sd=0.06)
+    fixed = evaluate(*args, past_moves_pct=moves, pre_sd=0.06, past_sameq=sq)
+    assert raw["ev_fill"] > 0 and raw["ev_hi"] < raw["ev_fill"]               # the old contradiction
+    assert fixed["ev_lo"] < fixed["ev_fill"] < fixed["ev_hi"]                 # the range now brackets the EV
+    assert abs(fixed["past_ev"] - fixed["ev_fill"]) < abs(raw["past_ev"] - raw["ev_fill"])
+    # no seasonal pattern: same as before
+    flat = evaluate(*args, past_moves_pct=moves, pre_sd=0.06, past_sameq=np.zeros(32, bool))
+    assert flat["ev_lo"] == raw["ev_lo"] or abs(flat["past_ev"] - raw["past_ev"]) < 1e-6

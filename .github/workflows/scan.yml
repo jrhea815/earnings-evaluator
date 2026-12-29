@@ -1,0 +1,69 @@
+# Runs the scan on GitHub instead of a PC, then commits data/ only. Same job as scan.bat.
+# Schedules are UTC and can start late, so each ET slot (10:30 AM and 3:00 PM) is listed at both its winter (EST)
+# and summer (EDT) UTC time; scanner/slot.py keeps only the run that falls inside the slot on a trading day.
+name: Scan
+
+on:
+  schedule:
+    - cron: "30 14 * * 1-5"   # 10:30 AM EDT / 9:30 AM EST (skipped in winter)
+    - cron: "30 15 * * 1-5"   # 10:30 AM EST / 11:30 AM EDT (skipped in summer)
+    - cron: "0 19 * * 1-5"    # 3:00 PM EDT / 2:00 PM EST (skipped in winter)
+    - cron: "0 20 * * 1-5"    # 3:00 PM EST / 4:00 PM EDT (skipped in summer)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Scan now, even outside the scheduled times (closed-market scans are labeled Indicative)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Is a scan due?
+        id: due
+        env:
+          FORCE_SCAN: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+        run: python -m scanner.slot
+
+      - name: Scan
+        if: steps.due.outputs.run == 'true'
+        env:
+          TRADIER_TOKEN: ${{ secrets.TRADIER_TOKEN }}
+          TRADIER_SANDBOX: ${{ secrets.TRADIER_SANDBOX }}
+        run: python -W ignore -m scanner.run
+
+      - name: Commit data/
+        if: steps.due.outputs.run == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet -- data; then
+            echo "No data changes to commit."
+            exit 0
+          fi
+          git commit -m "Scan $(TZ=America/New_York date '+%a %b %d %Y %I:%M %p ET')" -- data
+          for i in 1 2 3; do
+            git pull --rebase -q && git push -q && exit 0
+            sleep 10
+          done
+          echo "Push failed after 3 tries"; exit 1

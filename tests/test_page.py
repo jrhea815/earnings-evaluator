@@ -117,3 +117,29 @@ def test_size_picker_filters_cards(tmp_path, monkeypatch, mock_card):
     assert "1 trade (Small)" in t and "SML" in t and "BIG" not in t
     at.segmented_control[0].set_value("micro").run()
     assert "No micro trades today" in text(at)
+
+
+def test_refresh_button_starts_the_github_scan(tmp_path, monkeypatch):
+    from core import github_scan as gh
+    write(tmp_path, pd.Timestamp.now(tz=tc.ET))
+    started = []
+    done = {"status": "completed", "conclusion": "success", "event": "schedule",
+            "started": pd.Timestamp.now(tz=tc.ET) - pd.Timedelta(hours=3), "url": "https://x"}
+    monkeypatch.setattr(gh, "latest_run", lambda repo, token: done)
+    monkeypatch.setattr(gh, "start", lambda repo, token: started.append(repo))
+    monkeypatch.setattr(snapshot, "DATA_DIR", tmp_path)
+    at = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30)
+    at.secrets["GITHUB_TOKEN"], at.secrets["GITHUB_REPO"] = "tok", "me/repo"
+    at.run()
+    assert not at.exception
+    btn = next(b for b in at.button if b.label == "Refresh scan")
+    assert not btn.disabled
+    btn.click().run()
+    assert started == ["me/repo"] and "Starting the scan on GitHub" in text(at)
+    assert next(b for b in at.button if b.label == "Refresh scan").disabled
+
+
+def test_no_refresh_button_without_secrets(tmp_path, monkeypatch):
+    write(tmp_path, pd.Timestamp.now(tz=tc.ET))
+    at = app(tmp_path, monkeypatch)
+    assert "GITHUB_TOKEN" in text(at) and not any(b.label == "Refresh scan" for b in at.button)

@@ -143,6 +143,8 @@ def page(snap: dict | None, msg: str, now, cfg) -> None:
         st.caption(FOOTER)
         return
     head = st.container()
+    from ui.refresh import refresh
+    refresh(snap["meta"].get("created"))
     size = size_picker()
     live, play = inplay.split(snap, now, size)
     with head:

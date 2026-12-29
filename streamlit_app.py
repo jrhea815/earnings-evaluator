@@ -15,7 +15,7 @@ from core import trading_calendar as tc  # noqa: E402
 from ui.page import page  # noqa: E402
 
 st.set_page_config(page_title="Earnings Evaluator", page_icon=":material/insights:", layout="centered",
-                   initial_sidebar_state="collapsed")
+                   initial_sidebar_state="auto")
 
 
 @st.cache_data(show_spinner=False)

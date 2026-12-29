@@ -6,7 +6,8 @@ This file follows the simple-version spec (branch `simplify`, Dec 2026), which r
 
 ## Code layout
 - `config.py`: every threshold. `core/`, `providers/`, `scanner/`: plain Python, **no Streamlit imports**, all tested.
-- `streamlit_app.py` and `ui/`: display only. One page: no sidebar, tabs or extra pages.
+- `streamlit_app.py` and `ui/`: display only. One page: no tabs or extra pages. The sidebar holds only filters
+  (trade size, trade type); a line above the cards names the active filters, since phones hide the sidebar.
 - Run tests with `.venv\Scripts\python -m pytest`. Tests never touch the network (blocked in `tests/conftest.py`).
   Made-up data lives in `tests/` only.
 
@@ -33,8 +34,9 @@ This file follows the simple-version spec (branch `simplify`, Dec 2026), which r
 - Gate EV > 0. 200 resamples of past moves (each redoes the same-quarter test and uses the scale it supports, like the sims); an EV range that includes zero or sits below it (bottom <= 0) = "Thin edge", ranked below every card
   without it. Then EV / max loss. Max 5 cards, best first, one per ticker.
 - Trade sizes (`SIZE_BUCKETS` in `config.py`, by one contract set's max loss): Micro to $150, Small $150-600, Mid
-  $600-1,500, Large $1,500+. Each size lists each ticker's best passing structure of that size (max 5); the page
-  picks one size or Any. Sizes never loosen a rule.
+  $600-1,500, Large $1,500+. Each ticker keeps its best passing structure of every size and type (the snapshot's
+  `pool`); the sidebar filters by size and type, then shows the best per ticker, max 5. In play follows the same
+  filters. Filters never loosen a rule. picks.csv logs the whole pool (every trade that passed both rules).
 - Structures: iron condor (2+ wing widths) when implied/expected > 1.2; long straddle/strangle when < 0.8; call debit
   spread when P(up) >= 60%; put debit spread when <= 40%. Never a naked short option.
 - Liquidity: ATM spread <= 25% of mid and OI >= 100. Above 10%: "Wide spreads: use a limit order".
@@ -68,7 +70,9 @@ This file follows the simple-version spec (branch `simplify`, Dec 2026), which r
 - `python -m scanner.run` scans the next 5 trading days (max 42 in `config.py`) and writes a timestamped snapshot to
   `data/`. The page only reads snapshots (Yahoo often blocks Streamlit Cloud).
 - GitHub Actions (`.github/workflows/scan.yml`) runs the scan weekdays 10:30 AM and 3:00 PM ET and commits `data/`
-  only; `scanner/slot.py` keeps the run inside the slot (UTC crons for EST and EDT). `scan.bat` does the same from a
+  only; `scanner/slot.py` keeps the run inside the slot (UTC crons for EST and EDT). The page's Refresh scan button starts the workflow
+  (`core/github_scan.py`; secrets `GITHUB_TOKEN`, fine-grained, Actions: Read and write, and `GITHUB_REPO`).
+  `scan.bat` does the same from a
   PC; use one or the other. A scheduled scan counts as due up to `scan_minutes` (60) after its slot.
 - A snapshot older than the last scheduled scan shows "Stale: don't trade from this". Scans outside market hours
   are "Indicative" and not logged. Shown trades, quotes and exit plans are appended to `data/picks.csv`.

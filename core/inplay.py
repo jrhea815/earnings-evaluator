@@ -18,7 +18,8 @@ def key(card: dict) -> tuple:
 def all_cards(snapshot: dict) -> list[dict]:
     """Every trade card a snapshot showed, in any size view, without repeats."""
     out, seen = [], set()
-    for c in list(snapshot.get("cards") or []) + [c for v in (snapshot.get("by_size") or {}).values() for c in v]:
+    for c in (list(snapshot.get("cards") or []) + list(snapshot.get("pool") or [])
+              + [c for v in (snapshot.get("by_size") or {}).values() for c in v]):
         if key(c) not in seen:
             out.append(c)
             seen.add(key(c))
@@ -42,24 +43,26 @@ def carry(prev: dict | None, now) -> list[dict]:
     return out
 
 
-def split(snapshot: dict, now, size: str | None = None) -> tuple[list[dict], list[dict]]:
-    """For the page between scans: (trade cards still enterable, in-play cards). `size` picks one trade-size list
-    (None = the overall best). A trade card from any list whose enter-by passed since the scan moves to In play,
-    whatever size is shown; in-play cards past their last exit drop off."""
+def split(snapshot: dict, now, size: str | None = None, types=None, cfg=None) -> tuple[list[dict], list[dict]]:
+    """For the page between scans: (trade cards still enterable, in-play cards), both filtered by `size` and
+    `types` (None = any) and narrowed to the best card per ticker, as the page shows them. A card whose enter-by
+    passed since the scan moves to In play; in-play cards past their last exit drop off."""
+    from config import CONFIG, size_bucket
+    from core.ranking import select
+    cfg = cfg or CONFIG
     now = _t(now)
-    if size is None:
-        shown = snapshot.get("cards") or []
-    elif "by_size" in snapshot:
-        shown = snapshot["by_size"].get(size) or []
-    else:                                            # older snapshot: only the overall cards, sorted by size
-        from config import size_bucket
-        shown = [c for c in snapshot.get("cards") or [] if size_bucket(c["max_loss"]) == size]
-    live = [c for c in shown if now < _t(c["enter_by"])]
-    play = [c for c in all_cards(snapshot) if now >= _t(c["enter_by"])]
-    play = [c for c in (snapshot.get("in_play") or []) + play if now < _t(c["plan"]["last_exit"])]
+    if "pool" in snapshot:
+        cands = list(snapshot["pool"])
+    else:                                            # older snapshots: the overall and per-size lists
+        cands = all_cards(snapshot)
+        if size is None:
+            cands = list(snapshot.get("cards") or [])
+    live = select([c for c in cands if now < _t(c["enter_by"])], cfg, size, types)
+    play = [c for c in (snapshot.get("in_play") or []) + all_cards(snapshot)
+            if _t(c["enter_by"]) <= now < _t(c["plan"]["last_exit"])]
     seen, uniq = set(), []
     for c in play:
         if key(c) not in seen:
             uniq.append(c)
             seen.add(key(c))
-    return live, uniq
+    return live, select(uniq, cfg, size, types, limit=None)

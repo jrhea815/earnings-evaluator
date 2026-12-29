@@ -216,9 +216,9 @@ def _run(row, provider, cfg, as_of, now, res):
         raise Skip(R_CHART, "; ".join(dict.fromkeys(chart_fail)))
 
     priced.sort(key=lambda x: (x[1]["thin_edge"], -x[1]["ev_per_risk"]))
-    best: dict[str, tuple] = {}                      # the best passing structure in each trade size
+    best: dict[tuple, tuple] = {}                    # the best passing structure of each size and type
     for p in priced:
-        best.setdefault(size_bucket(p[1]["max_loss"]), p)
+        best.setdefault((size_bucket(p[1]["max_loss"]), p[0].name), p)
     ctx = dict(tkr=tkr, res=res, rep=rep, spot=spot, T1=T1, time_left=time_left, ev=ev, r=r, q=q, cfg=cfg, ch=ch,
                implied=implied, e1=e1, m=m, ratio=ratio, hist=hist, pre_sd=pre_sd,
                series=chartmod.series(prices, as_of))

@@ -109,9 +109,9 @@ def test_size_buckets_edges():
     assert size_label("small") == "Small ($150 to $600)"
 
 
-def test_one_card_per_size_per_ticker():
+def test_one_card_per_size_and_type_per_ticker():
     r = run(event_vol=0.6)
-    sizes = [c["size"] for c in r["cards"]]
+    sizes = [(c["size"], c["structure"]) for c in r["cards"]]
     assert r["card"] is r["cards"][0] and len(sizes) == len(set(sizes)) >= 1
     for c in r["cards"]:
         from config import size_bucket

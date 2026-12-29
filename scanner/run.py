@@ -133,12 +133,13 @@ def scan(a, data_dir: Path, provider, cfg: Config = CONFIG, now: pd.Timestamp | 
     held = {inplay.key(c) for c in in_play}
     cards = [c for c in ranked["cards"] if inplay.key(c) not in held]
     by_size = {k: [c for c in v if inplay.key(c) not in held] for k, v in ranked["by_size"].items()}
+    pool = [c for c in ranked["pool"] if inplay.key(c) not in held]
     meta = {"created": now.isoformat(), "as_of": str(as_of.date()), "market_open": is_open, "indicative": not is_open,
             "provider": provider.name, "calendar_sources": sources, "days": [str(d.date()) for d in days],
             "n_scanned": ranked["n_scanned"], "n_trades": len(cards), "n_passed": ranked["n_passed"],
             "problems": problems + list(getattr(provider, "problems", []))[:50],
             "duration_s": round(time.time() - t0, 1), "config": cfg.to_dict()}
-    snap = {"meta": meta, "cards": cards, "by_size": by_size, "in_play": in_play, "skipped": ranked["skipped"],
+    snap = {"meta": meta, "cards": cards, "by_size": by_size, "pool": pool, "in_play": in_play, "skipped": ranked["skipped"],
             "funnel": ranked["funnel"]}
     path = snapshot.write(snap, now, data_dir)
     log(f"\nSnapshot written: {path.name}  ({path.stat().st_size / 1024:,.0f} KB)")

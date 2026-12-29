@@ -22,8 +22,25 @@ def rank(results: list[dict], cfg) -> dict:
     for rule in RULES:
         left -= removed[rule]
         funnel.append({"rule": rule, "removed": removed[rule], "left": left})
-    every = [c for r in results for c in (r.get("cards") or ([r["card"]] if r.get("card") else []))]
-    by_size = {k: sorted((c for c in every if c.get("size") == k), key=sort_key)[: cfg.max_cards]
-               for k, *_ in SIZE_BUCKETS}
-    return {"cards": cards[: cfg.max_cards], "by_size": by_size, "n_passed": len(cards), "skipped": skipped,
-            "funnel": funnel, "n_scanned": len(results)}
+    pool = sorted((c for r in results for c in (r.get("cards") or ([r["card"]] if r.get("card") else []))),
+                  key=sort_key)
+    by_size = {k: select(pool, cfg, size=k) for k, *_ in SIZE_BUCKETS}
+    return {"cards": cards[: cfg.max_cards], "by_size": by_size, "pool": pool, "n_passed": len(cards),
+            "skipped": skipped, "funnel": funnel, "n_scanned": len(results)}
+
+
+def select(pool: list[dict], cfg, size: str | None = None, types=None, limit="cfg") -> list[dict]:
+    """The page's view: cards of one size (None = any) and the chosen trade types (None = all), then the best per
+    ticker, best first, at most max_cards. Filters only narrow the list; they never loosen a rule."""
+    from config import size_bucket
+    seen, out = set(), []
+    for c in sorted(pool, key=sort_key):
+        if size and (c.get("size") or (size_bucket(c["max_loss"]) if "max_loss" in c else None)) != size:
+            continue
+        if types is not None and c["structure"] not in types:
+            continue
+        if c["ticker"] in seen:
+            continue
+        seen.add(c["ticker"])
+        out.append(c)
+    return out[: cfg.max_cards] if limit == "cfg" else out[:limit] if limit else out

@@ -54,6 +54,25 @@ The scan prints every card as text and how many names each rule removed. Thresho
 - Private repos get 2,000 free Actions minutes a month; two scans a day use roughly 200 to 300.
 - Use GitHub or the PC, not both: delete the Task Scheduler tasks if you switch.
 
+## Refresh scan button
+
+The page's **Refresh scan** button starts the same GitHub scan right away (about 5 minutes; the page updates when
+it lands). To turn it on:
+
+1. github.com → your picture → **Settings** → **Developer settings** → **Personal access tokens** →
+   **Fine-grained tokens** → **Generate new token**.
+2. Name it `earnings-evaluator refresh`, pick an expiration, **Only select repositories** → `earnings-evaluator`.
+3. **Permissions** → **Repository permissions** → **Actions**: **Read and write**. Nothing else. **Generate token**
+   and copy it.
+4. share.streamlit.io → your app → **⋮** → **Settings** → **Secrets**, paste and **Save**:
+
+   ```toml
+   GITHUB_TOKEN = "github_pat_..."
+   GITHUB_REPO = "jrhea815/earnings-evaluator"
+   ```
+
+The token can only start and read workflow runs on this repo. Never put it in the repo or paste it anywhere else.
+
 ## Scheduled scans on a PC (Windows Task Scheduler)
 
 Times are **US Eastern** (convert them if your PC uses another time zone). The 3:00 PM scan is the one that freezes
@@ -90,7 +109,7 @@ A private repo makes a private app; share it from the app's **Share** button wit
 
 ## Secrets
 
-None are required. Optional, on your PC only, in `.streamlit/secrets.toml` (git-ignored; see
+On Streamlit Cloud, only for the Refresh button: `GITHUB_TOKEN` and `GITHUB_REPO` (above). Optional, on your PC only, in `.streamlit/secrets.toml` (git-ignored; see
 `.streamlit/secrets.toml.example`): `TRADIER_TOKEN` (and `TRADIER_SANDBOX`) to scan with Tradier quotes instead of
 Yahoo. Never commit real values or paste them anywhere else.
 

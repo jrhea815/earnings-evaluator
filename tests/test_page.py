@@ -100,23 +100,37 @@ def test_chart_figure_has_labeled_lines(mock_card):
     assert any(n.startswith("Breakeven") for n in notes) and any(n.startswith("Target") for n in notes)
 
 
-def test_size_picker_filters_cards(tmp_path, monkeypatch, mock_card):
+def test_sidebar_filters_size_and_type(tmp_path, monkeypatch, mock_card):
+    from core.structures import CONDOR
     now = pd.Timestamp.now(tz=tc.ET)
     small = shift(mock_card, pd.Timedelta(days=1), pd.Timedelta(days=2), ticker="SML")
     big = shift(mock_card, pd.Timedelta(days=1), pd.Timedelta(days=2), ticker="BIG")
-    small.update(size="small", max_loss=300.0)
-    big.update(size="large", max_loss=2400.0)
+    big_condor = shift(mock_card, pd.Timedelta(days=1), pd.Timedelta(days=2), ticker="BIG")
+    small.update(size="small", max_loss=300.0, ev_per_risk=0.10)
+    big.update(size="large", max_loss=2400.0, ev_per_risk=0.30)
+    big_condor.update(size="small", max_loss=400.0, ev_per_risk=0.05, structure=CONDOR, legs=[
+        {"qty": q, "kind": k, "strike": s, "bid": 1, "ask": 1.1, "mid": 1.05}
+        for q, k, s in ((1, "P", 90), (-1, "P", 95), (-1, "C", 105), (1, "C", 110))])
     write(tmp_path, now, cards=[big, small])
     snap, _ = snapshot.latest(tmp_path)
-    snap["by_size"] = {"micro": [], "small": [small], "mid": [], "large": [big]}
+    snap["pool"] = [big, small, big_condor]
     snapshot.write(snap, now + pd.Timedelta(seconds=1), tmp_path)
     at = app(tmp_path, monkeypatch)
-    assert "2 trades" in text(at) and "BIG" in text(at) and "(Large)" in text(at)
-    at.segmented_control[0].set_value("small").run()
     t = text(at)
-    assert "1 trade (Small)" in t and "SML" in t and "BIG" not in t
-    at.segmented_control[0].set_value("micro").run()
-    assert "No micro trades today" in text(at)
+    assert "2 trades" in t and "Showing:" not in t and "(Large)" in t
+    at.sidebar.radio[0].set_value("small").run()
+    t = text(at)
+    assert "2 trades (filtered)" in t and "Showing:** Small ($150 to $600)" in t
+    assert "Iron condor" in t and "(Large)" not in t                      # BIG's best small trade is its condor
+    at.sidebar.radio[0].set_value("micro").run()
+    assert "No trades match these filters" in text(at)
+    at.sidebar.radio[0].set_value("any").run()
+    pills = at.get("button_group")[0]
+    pills.set_value([CONDOR]).run()
+    t = text(at)
+    assert "1 trade (filtered)" in t and "1 · BIG" in t and "SML" not in t
+    at.get("button_group")[0].set_value([]).run()
+    assert "No trade types are selected" in text(at)
 
 
 def test_refresh_button_starts_the_github_scan(tmp_path, monkeypatch):

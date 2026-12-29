@@ -83,6 +83,9 @@ def test_normal_snapshot_with_cards_in_play_and_skipped(tmp_path, monkeypatch, m
     assert "In play" in [s.value for s in at.subheader] and "HELD" in t and "frozen at" in t
     assert "Options don't trade overnight" in t and "Data problems: Nasdaq calendar failed" in t
     assert any("Why other names were skipped (1)" in e.label for e in at.expander) and "ZZZ" in t
+    labels = [e.label for e in at.expander]
+    assert labels.count("What's driving this trade") == 2 and labels.count("Why these times") == 2
+    assert "Price vs history" in t and "overnight gap risk" in t
     assert len(at.button) == 2                                           # a Chart button per card
     at.button[0].click().run()
     assert not at.exception

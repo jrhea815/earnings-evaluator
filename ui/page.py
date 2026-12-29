@@ -6,7 +6,8 @@ import pandas as pd
 import streamlit as st
 
 from config import SIZE_BUCKETS, size_bucket, size_label
-from core import freshness, inplay
+from config import CONFIG
+from core import explain, freshness, inplay
 from core import trading_calendar as tc
 
 SIZE_NAME = {k: name for k, name, *_ in SIZE_BUCKETS}
@@ -92,12 +93,16 @@ def card(c: dict, i: int | None, key: str, frozen: bool = False) -> None:
         st.markdown(f"{pay} · Max loss **{usd(c['max_loss'])}** ({size}) · EV **{usd(c['ev'], True)}** "
                     f"({c['ev_per_risk']:.0%} of risk) · Chance of profit **{c['p_profit']:.0%}**")
         st.markdown(f"**WHY** &nbsp; {c['why']}  \n**CHART** &nbsp; {c['chart_text']}")
+        with st.expander("What's driving this trade", icon=":material/lightbulb:"):
+            st.markdown("\n".join(f"- {d}" for d in explain.drivers(c, CONFIG)))
         if c.get("wide_spreads"):
             st.markdown(":material/info: Wide spreads: use a limit order.")
         st.markdown(f"**EXIT PLAN ({day_text(p['reaction_day'])})**")
         st.markdown("\n".join(f"- **{k}** &nbsp; {v}" for k, v in p["lines"]))
         for n in p["notes"]:
             st.caption(n)
+        with st.expander("Why these times", icon=":material/schedule:"):
+            st.markdown("\n".join(f"- **{k}.** {v}" for k, v in explain.timing(c, CONFIG)))
         st.caption(f"EV range {usd(c['ev_lo'], True)} to {usd(c['ev_hi'], True)} (200 resamples of "
                    f"{c['n_moves']} past moves). Implied move: {c['implied_method']}; raw straddle "
                    f"{c['straddle_pct']:.1f}%. Prices use fills at 50% of the spread, both ways, with commissions.")

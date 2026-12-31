@@ -1,14 +1,13 @@
 # Runs the scan on GitHub instead of a PC, then commits data/ only. Same job as scan.bat.
-# Schedules are UTC and can start late, so each ET slot (10:30 AM and 3:00 PM) is listed at both its winter (EST)
-# and summer (EDT) UTC time; scanner/slot.py keeps only the run that falls inside the slot on a trading day.
+# GitHub often starts scheduled runs late (hours, at times), so the workflow fires every 15 minutes through the
+# trading day (UTC hours cover both EST and EDT). scanner/slot.py scans only when today's latest slot (10:30 AM or
+# 3:00 PM ET) has started, the market is still open and no scan has happened since the slot, so a late start still
+# catches up before the close. Runs with nothing due stop after a small install (about 20 seconds).
 name: Scan
 
 on:
   schedule:
-    - cron: "30 14 * * 1-5"   # 10:30 AM EDT / 9:30 AM EST (skipped in winter)
-    - cron: "30 15 * * 1-5"   # 10:30 AM EST / 11:30 AM EDT (skipped in summer)
-    - cron: "0 19 * * 1-5"    # 3:00 PM EDT / 2:00 PM EST (skipped in winter)
-    - cron: "0 20 * * 1-5"    # 3:00 PM EST / 4:00 PM EDT (skipped in summer)
+    - cron: "7,22,37,52 14-20 * * 1-5"   # 10:07 AM-4:52 PM EDT / 9:07 AM-3:52 PM EST, weekdays (UTC)
   workflow_dispatch:
     inputs:
       force:
@@ -35,14 +34,18 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install
-        run: pip install -r requirements.txt
+      - name: Install the slot check
+        run: pip install "$(grep '^pandas==' requirements.txt)" "$(grep '^exchange-calendars==' requirements.txt)"
 
       - name: Is a scan due?
         id: due
         env:
           FORCE_SCAN: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
         run: python -m scanner.slot
+
+      - name: Install
+        if: steps.due.outputs.run == 'true'
+        run: pip install -r requirements.txt
 
       - name: Scan
         if: steps.due.outputs.run == 'true'

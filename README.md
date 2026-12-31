@@ -45,8 +45,11 @@ The scan prints every card as text and how many names each rule removed. Thresho
 `.github/workflows/scan.yml` runs the scan on GitHub's servers on weekdays at 10:30 AM and 3:00 PM ET and commits
 `data/`. Nothing to install. Notes:
 
-- GitHub schedules are in UTC and often start 5 to 30 minutes late, so each slot is listed for both winter and summer
-  time and `scanner/slot.py` skips the one outside the slot. The page allows an hour before showing "Stale".
+- GitHub often starts scheduled runs late, by hours at times. So the workflow fires every 15 minutes through the
+  trading day, and `scanner/slot.py` scans only when today's latest slot has started, the market is still open and
+  no scan has happened since the slot. A late start still scans before the close; after the close it never does.
+  Runs with nothing due stop after about 20 seconds (roughly 600 of the 2,000 free Actions minutes a month for a
+  private repo). The page allows an hour after each slot before showing "Stale".
 - Run it by hand: repo → **Actions** → **Scan** → **Run workflow**. Closed-market runs are labeled Indicative.
 - If Yahoo blocks GitHub's servers, the run's log and the page's "Data problems" line say so. A Tradier token added
   as a repo secret (**Settings** → **Secrets and variables** → **Actions** → `TRADIER_TOKEN`, and `TRADIER_SANDBOX`)

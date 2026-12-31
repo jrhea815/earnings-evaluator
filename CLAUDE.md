@@ -70,7 +70,9 @@ This file follows the simple-version spec (branch `simplify`, Dec 2026), which r
 - `python -m scanner.run` scans the next 5 trading days (max 42 in `config.py`) and writes a timestamped snapshot to
   `data/`. The page only reads snapshots (Yahoo often blocks Streamlit Cloud).
 - GitHub Actions (`.github/workflows/scan.yml`) runs the scan weekdays 10:30 AM and 3:00 PM ET and commits `data/`
-  only; `scanner/slot.py` keeps the run inside the slot (UTC crons for EST and EDT). The page's Refresh scan button starts the workflow
+  only. GitHub starts scheduled runs late, so cron fires every 15 min through the session and `scanner/slot.py`
+  scans when today's latest slot has started, the market is still open and no scan has happened since the slot
+  (late runs catch up before the close; never after it). The page's Refresh scan button starts the workflow
   (`core/github_scan.py`; secrets `GITHUB_TOKEN`, fine-grained, Actions: Read and write, and `GITHUB_REPO`).
   `scan.bat` does the same from a
   PC; use one or the other. A scheduled scan counts as due up to `scan_minutes` (60) after its slot.

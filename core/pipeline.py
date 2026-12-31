@@ -22,7 +22,7 @@ from core.structures import build_structures, candidates
 
 # rules in the order they are applied; counts on the page use these names
 R_DATA = "data available"
-R_CONFIRMED = "report date and session confirmed"
+R_CONFIRMED = "report date or session not confirmed"
 R_PRICE = "stock price"
 R_HISTORY = "8+ past moves"
 R_IMPLIED = "implied move"

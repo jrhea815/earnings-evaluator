@@ -1,7 +1,7 @@
 """Nasdaq's public earnings calendar (the reference notebook's source), with Yahoo's calendar as fallback."""
 from __future__ import annotations
 
-import requests
+from curl_cffi import requests as browser_requests
 
 from core.earnings import parse_nasdaq_rows
 from providers.base import DataError
@@ -14,14 +14,16 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
            "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/"}
 
 
-def nasdaq_calendar_day(day, timeout: float = 15) -> list[dict]:
+def nasdaq_calendar_day(day, timeout: float = 20, session=browser_requests) -> list[dict]:
+    """Nasdaq's firewall drops plain Python clients (they time out), so this sends a Chrome-like request."""
     def go():
         throttle("nasdaq", 0.5)
-        r = requests.get(NASDAQ_URL, params={"date": str(day)}, headers=HEADERS, timeout=timeout)
+        r = session.get(NASDAQ_URL, params={"date": str(day)}, headers=HEADERS, timeout=timeout,
+                        impersonate="chrome")
         r.raise_for_status()
         return r.json()
     try:
-        payload = retry(go, attempts=2, base_delay=2.0)
+        payload = retry(go, attempts=3, base_delay=2.0)
     except Exception as exc:
         raise DataError(f"Nasdaq calendar failed for {day} ({type(exc).__name__})") from exc
     return parse_nasdaq_rows(payload, day)
